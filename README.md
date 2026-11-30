@@ -66,6 +66,7 @@ supabase/migrations/        SQL do banco
 
 ## Cuidados (dados de saúde / LGPD)
 
-- A tabela tem RLS ligado: sem login, o banco não devolve nada.
-- Mantenha o repositório **privado** e nunca suba arquivos `.txt` reais de pacientes nem o `.env.local`.
+- O app é de **uso livre**: quem tiver o link do site pode ver e editar a lista (nomes, leitos e prontuários). Compartilhe o link só com a equipe.
+- Não é possível apagar registros pelo site (sem permissão de DELETE).
+- Nunca suba arquivos `.txt` reais de pacientes para o repositório.
 - Pacientes não são apagados, recebem alta (`ativo = false`), o que preserva o histórico.
