@@ -143,8 +143,7 @@ export default function Painel({
   async function sair() {
     if (demo) return;
     await createClient().auth.signOut();
-    router.replace("/login");
-    router.refresh();
+    router.replace("/login/");
   }
 
   const iniciais = usuario.slice(0, 2).toUpperCase();

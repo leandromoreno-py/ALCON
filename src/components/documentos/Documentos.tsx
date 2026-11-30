@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { Fragment } from "react";
 import { INSTITUICAO } from "@/lib/alta/instituicao";
+import { arquivo } from "@/lib/caminho";
 import type { Bloco, Documento } from "@/lib/alta/regras";
 
 type Dados = { nome: string; prontuario: string; data: string };
@@ -145,13 +146,13 @@ function DocumentoView({ doc, dados, editavel }: { doc: Documento; dados: Dados;
       <div className="doc">
         <div className="humi" {...editar}>
           <span className="humi-t" style={{ left: "0.07in", top: "0.3in" }}>PUERPÉRIO</span>
-          <img src="/instituicao/ufma-hospital.png" alt="UFMA · Hospital Universitário" className="humi-img" style={{ left: "1.09in", top: "0.07in", width: "1.08in", height: "0.52in" }} />
+          <img src={arquivo("/instituicao/ufma-hospital.png")} alt="UFMA · Hospital Universitário" className="humi-img" style={{ left: "1.09in", top: "0.07in", width: "1.08in", height: "0.52in" }} />
           <span className="humi-t" style={{ left: "2.18in", top: "0.05in", lineHeight: "0.255in" }}>
             MARCAÇÃO NO
             <br />
             HUMI
           </span>
-          <img src="/instituicao/ebserh.png" alt="EBSERH" className="humi-img" style={{ left: "1.1in", top: "0.87in", width: "1.04in", height: "0.29in" }} />
+          <img src={arquivo("/instituicao/ebserh.png")} alt="EBSERH" className="humi-img" style={{ left: "1.1in", top: "0.87in", width: "1.04in", height: "0.29in" }} />
           <span className="humi-t humi-linha" style={{ top: "1.24in" }}>Paciente:{"_".repeat(80)}</span>
           <span className="humi-t humi-linha" style={{ top: "1.6in", right: "0.18in" }}>{"_".repeat(90)}</span>
           <span className="humi-t" style={{ left: "0.07in", top: "1.98in" }}>Prontuário: __________________</span>

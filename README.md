@@ -37,20 +37,15 @@ O **prontuário** identifica o paciente: reenviar o arquivo atualiza leito e nom
 4. **Authentication → Sign In / Providers → Email**: desative **"Allow new users to sign up"** para ninguém se cadastrar sozinho.
 5. **Project Settings → API Keys**: copie a *Project URL* e a *Publishable key*.
 
-### 2. GitHub
-```bash
-git init && git add . && git commit -m "ALCON: versão inicial"
-git branch -M main
-git remote add origin https://github.com/SEU-USUARIO/alcon.git   # crie o repositório vazio antes, de preferência PRIVADO
-git push -u origin main
-```
+### 2. Publicação (GitHub Pages)
+O site é estático e publicado pelo GitHub Actions (`.github/workflows/pages.yml`) a cada push na `main`:
 
-### 3. Vercel
-1. https://vercel.com/new → importe o repositório `alcon`.
-2. Em **Environment Variables**, adicione:
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-3. **Deploy**. Cada `git push` na `main` publica sozinho.
+**https://leandromoreno-py.github.io/ALCON/**
+
+Configuração única: no repositório, **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+A URL e a chave *publishable* do Supabase ficam no workflow (são públicas por natureza; quem protege os dados é o RLS).
+
+> Também funciona na Vercel: importe o repositório e defina as mesmas variáveis (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`), sem `NEXT_PUBLIC_BASE_PATH`.
 
 ## Rodar no computador
 
@@ -71,7 +66,6 @@ src/
   components/ModalPaciente.tsx    popup do paciente (documentos entram aqui)
   components/ModalImportacao.tsx  pré-visualização do .txt
   lib/parsePacientes.ts     leitura do .txt
-  proxy.ts                  protege as páginas (exige login)
 supabase/migrations/        SQL do banco
 ```
 
