@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Modal from "./Modal";
-import { ajustarTracejados, Folhas } from "./documentos/Documentos";
+import { ajustarTracejados, Folhas, lerEdicao, renderizarDocs, type Edicoes } from "./documentos/Documentos";
 import {
   analgesico,
   ferroPorHb,
@@ -34,27 +34,135 @@ import type { Paciente } from "@/lib/types";
 type Props = {
   paciente: Paciente;
   aoFechar: () => void;
-  aoSalvar: (p: Paciente, form: FormAlta) => Promise<void>;
+  /** Busca o rascunho salvo na nuvem (formulário + edições das folhas). */
+  carregarRascunho: (p: Paciente) => Promise<Rascunho | null>;
+  /** Salva o rascunho (automático, a cada mudança). */
+  aoRascunho: (p: Paciente, r: Rascunho) => Promise<void>;
+  /** Marca os documentos como emitidos (ao imprimir). */
+  aoSalvar: (p: Paciente, r: Rascunho) => Promise<void>;
+  /** Apaga o rascunho da nuvem. */
+  aoLimpar: (p: Paciente) => Promise<void>;
   aoDarAlta: (p: Paciente) => Promise<void>;
 };
 
-export default function ModalAlta({ paciente, aoFechar, aoSalvar, aoDarAlta }: Props) {
-  const [form, setForm] = useState<FormAlta>(() => {
-    const base = formInicial({
-      nome: paciente.nome,
-      prontuario: paciente.prontuario,
-      dataInternacao: isoParaBr(paciente.data_internacao),
-    });
-    const f = migrarForm(base, paciente.alta_dados as Record<string, unknown> | null);
-    // Nome, prontuário e internação sempre vêm da lista (podem ter sido atualizados na admissão)
-    return { ...f, nome: paciente.nome, prontuario: paciente.prontuario, dataInternacao: base.dataInternacao || f.dataInternacao };
-  });
+export type Rascunho = FormAlta & { edicoes?: Edicoes };
+
+type Status = "carregando" | "vazio" | "salvando" | "salvo" | "erro";
+
+export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRascunho, aoSalvar, aoLimpar, aoDarAlta }: Props) {
+  const base = useMemo(
+    () =>
+      formInicial({
+        nome: paciente.nome,
+        prontuario: paciente.prontuario,
+        dataInternacao: isoParaBr(paciente.data_internacao),
+      }),
+    [paciente.nome, paciente.prontuario, paciente.data_internacao]
+  );
+  const [form, setForm] = useState<FormAlta>(base);
   const [etapa, setEtapa] = useState<"form" | "preview">("form");
   const [confirmandoAlta, setConfirmandoAlta] = useState(false);
+  const [confirmandoLimpar, setConfirmandoLimpar] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status>("carregando");
   const previewRef = useRef<HTMLDivElement>(null);
 
+  // Edições feitas nas folhas: ficam num ref (para não redesenhar a folha enquanto se digita)
+  // e numa "foto" usada só quando a pré-visualização é aberta.
+  const edicoesRef = useRef<Edicoes>({});
+  const [edicoesAbertas, setEdicoesAbertas] = useState<Edicoes>({});
+  const sujos = useRef<Set<string>>(new Set());
+
+  // ---------- Carregar rascunho salvo ----------
+  const carregado = useRef(false);
+  const pularAutosave = useRef(true);
+  useEffect(() => {
+    let vivo = true;
+    carregarRascunho(paciente)
+      .then((r) => {
+        if (!vivo) return;
+        if (r) {
+          const { edicoes, ...resto } = r;
+          const f = migrarForm(base, resto as unknown as Record<string, unknown>);
+          edicoesRef.current = edicoes ?? {};
+          pularAutosave.current = true;
+          // Nome, prontuário e internação sempre vêm da lista (podem ter sido atualizados na admissão)
+          setForm({ ...f, nome: paciente.nome, prontuario: paciente.prontuario, dataInternacao: base.dataInternacao || f.dataInternacao });
+          setStatus("salvo");
+        } else setStatus("vazio");
+        carregado.current = true;
+      })
+      .catch(() => {
+        if (!vivo) return;
+        carregado.current = true;
+        setStatus("erro");
+        setAviso("Não foi possível carregar o rascunho salvo.");
+      });
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paciente.id]);
+
+  // ---------- Salvamento automático ----------
+  const formRef = useRef(form);
+  const rascunhoRef = useRef(aoRascunho);
+  const pendente = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    formRef.current = form;
+    rascunhoRef.current = aoRascunho;
+  });
+
+  const salvarAgora = useCallback(async () => {
+    if (pendente.current) clearTimeout(pendente.current);
+    pendente.current = null;
+    setStatus("salvando");
+    try {
+      await rascunhoRef.current(paciente, { ...formRef.current, edicoes: edicoesRef.current });
+      setStatus("salvo");
+    } catch {
+      setStatus("erro");
+    }
+  }, [paciente]);
+
+  const agendarSalvamento = useCallback(() => {
+    if (!carregado.current) return;
+    if (pendente.current) clearTimeout(pendente.current);
+    pendente.current = setTimeout(salvarAgora, 800);
+  }, [salvarAgora]);
+
+  useEffect(() => {
+    if (pularAutosave.current) {
+      pularAutosave.current = false;
+      return;
+    }
+    agendarSalvamento();
+  }, [form, agendarSalvamento]);
+
+  // Ao fechar o popup, grava na hora o que ainda estava pendente
+  useEffect(
+    () => () => {
+      if (pendente.current) {
+        clearTimeout(pendente.current);
+        void rascunhoRef.current(paciente, { ...formRef.current, edicoes: edicoesRef.current }).catch(() => {});
+      }
+    },
+    [paciente]
+  );
+
   const docs = useMemo(() => gerarDocumentos(form), [form]);
+  const dataEmissao = hoje();
+  const folhas = Math.ceil(docs.length / 2);
+
+  // HTML de cada folha: a versão editada (se ainda corresponde ao formulário) ou a gerada
+  const itensPreview = useMemo(() => {
+    if (etapa !== "preview") return [];
+    return renderizarDocs(docs, { nome: form.nome, prontuario: form.prontuario }).map((d) => {
+      const e = edicoesAbertas[d.id];
+      return e && e.sig === d.sig ? { ...d, html: e.html, editado: true } : { ...d, editado: false };
+    });
+  }, [etapa, docs, form.nome, form.prontuario, edicoesAbertas]);
+  const qtdEditados = itensPreview.filter((d) => d.editado).length;
 
   // Ao abrir a pré-visualização: ajusta os traços "medicamento ----- quantidade" (após carregar as fontes)
   useEffect(() => {
@@ -64,9 +172,58 @@ export default function ModalAlta({ paciente, aoFechar, aoSalvar, aoDarAlta }: P
     return () => {
       vivo = false;
     };
-  }, [etapa, docs]);
-  const dataEmissao = hoje();
-  const folhas = Math.ceil(docs.length / 2);
+  }, [etapa, itensPreview]);
+
+  function abrirPreview() {
+    setEdicoesAbertas({ ...edicoesRef.current });
+    setEtapa("preview");
+  }
+
+  /** Guarda as folhas editadas (sem a data, que é sempre a do dia ao reabrir). */
+  function guardarEdicoes() {
+    const raiz = previewRef.current;
+    if (!raiz || sujos.current.size === 0) return;
+    const novas = { ...edicoesRef.current };
+    sujos.current.forEach((id) => {
+      const el = raiz.querySelector<HTMLElement>(`[data-doc="${id}"]`);
+      if (el) novas[id] = { sig: el.dataset.sig ?? "", html: lerEdicao(el) };
+    });
+    sujos.current.clear();
+    edicoesRef.current = novas;
+    agendarSalvamento();
+  }
+
+  const pendenteEdicao = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function aoEditarFolha(e: React.FormEvent<HTMLDivElement>) {
+    const doc = (e.target as HTMLElement).closest<HTMLElement>("[data-doc]");
+    if (doc?.dataset.doc) sujos.current.add(doc.dataset.doc);
+    if (pendenteEdicao.current) clearTimeout(pendenteEdicao.current);
+    pendenteEdicao.current = setTimeout(guardarEdicoes, 700);
+  }
+
+  function desfazerEdicoes() {
+    edicoesRef.current = {};
+    sujos.current.clear();
+    setEdicoesAbertas({});
+    agendarSalvamento();
+  }
+
+  async function limparTudo() {
+    if (pendente.current) clearTimeout(pendente.current);
+    pendente.current = null;
+    edicoesRef.current = {};
+    setEdicoesAbertas({});
+    pularAutosave.current = true;
+    setForm(base);
+    setEtapa("form");
+    setConfirmandoLimpar(false);
+    try {
+      await aoLimpar(paciente);
+      setStatus("vazio");
+    } catch {
+      setStatus("erro");
+    }
+  }
 
   const set = <K extends keyof FormAlta>(k: K, v: FormAlta[K]) => setForm((f) => ({ ...f, [k]: v }));
   const alternar = <T,>(lista: T[], v: T) => (lista.includes(v) ? lista.filter((x) => x !== v) : [...lista, v]);
@@ -82,15 +239,29 @@ export default function ModalAlta({ paciente, aoFechar, aoSalvar, aoDarAlta }: P
       document.body.appendChild(area);
     }
     ajustarTracejados(origem);
+    // guarda o que foi ajustado/editado antes de imprimir
+    origem.querySelectorAll<HTMLElement>("[data-doc]").forEach((el) => sujos.current.add(el.dataset.doc ?? ""));
+    guardarEdicoes();
     area.innerHTML = origem.innerHTML; // leva junto as edições feitas na pré-visualização
     area.querySelectorAll("[contenteditable]").forEach((el) => el.removeAttribute("contenteditable"));
     window.print();
     try {
-      await aoSalvar(paciente, form);
+      if (pendente.current) clearTimeout(pendente.current);
+      pendente.current = null;
+      await aoSalvar(paciente, { ...form, edicoes: edicoesRef.current });
+      setStatus("salvo");
     } catch {
-      setAviso("Documentos impressos, mas não foi possível salvar o rascunho no banco.");
+      setAviso("Documentos impressos, mas não foi possível salvar no banco.");
     }
   }
+
+  const rotuloStatus: Record<Status, string> = {
+    carregando: "Carregando rascunho…",
+    vazio: "Nada salvo ainda",
+    salvando: "Salvando…",
+    salvo: "✓ Rascunho salvo na nuvem",
+    erro: "⚠ Erro ao salvar",
+  };
 
   const titulo = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -98,6 +269,12 @@ export default function ModalAlta({ paciente, aoFechar, aoSalvar, aoDarAlta }: P
       <h2 className="text-lg font-bold uppercase text-verde-950">{paciente.nome}</h2>
       <span className="text-sm text-slate-500">
         Pront. <span className="font-mono">{paciente.prontuario}</span>
+      </span>
+      <span
+        className={`text-xs ${status === "erro" ? "text-red-700" : status === "salvo" ? "text-verde-700" : "text-slate-400"}`}
+        title="O formulário e as edições das folhas ficam salvos enquanto o leito estiver ativo"
+      >
+        {rotuloStatus[status]}
       </span>
       <div className="ml-auto flex overflow-hidden rounded-lg border border-slate-200 text-sm">
         <button
@@ -107,8 +284,8 @@ export default function ModalAlta({ paciente, aoFechar, aoSalvar, aoDarAlta }: P
           1 · Dados da alta
         </button>
         <button
-          onClick={() => setEtapa("preview")}
-          disabled={docs.length === 0}
+          onClick={abrirPreview}
+          disabled={docs.length === 0 || status === "carregando"}
           className={`px-3 py-1.5 ${etapa === "preview" ? "bg-verde-900 text-white" : "text-slate-600 hover:bg-slate-50"} disabled:opacity-40`}
         >
           2 · Documentos ({docs.length})
@@ -383,7 +560,7 @@ export default function ModalAlta({ paciente, aoFechar, aoSalvar, aoDarAlta }: P
             <div className="space-y-2 border-t border-verde-100 p-4">
               <button
                 disabled={docs.length === 0}
-                onClick={() => setEtapa("preview")}
+                onClick={abrirPreview}
                 className="w-full rounded-lg bg-verde-900 py-2.5 font-semibold text-white shadow hover:bg-verde-800 disabled:opacity-50"
               >
                 Pré-visualizar e imprimir →
@@ -411,6 +588,24 @@ export default function ModalAlta({ paciente, aoFechar, aoSalvar, aoDarAlta }: P
                   Retirar da lista (alta concluída)
                 </button>
               )}
+              {confirmandoLimpar ? (
+                <div className="flex gap-2">
+                  <button onClick={() => setConfirmandoLimpar(false)} className="flex-1 rounded-lg py-2 text-sm text-slate-600 hover:bg-white">
+                    Cancelar
+                  </button>
+                  <button onClick={limparTudo} className="flex-1 rounded-lg bg-slate-700 py-2 text-sm font-semibold text-white hover:bg-slate-800">
+                    Apagar rascunho
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setConfirmandoLimpar(true)}
+                  disabled={status === "vazio" || status === "carregando"}
+                  className="w-full rounded-lg py-1.5 text-xs text-slate-500 hover:bg-white disabled:opacity-40"
+                >
+                  Limpar formulário e edições salvas
+                </button>
+              )}
             </div>
           </aside>
         </div>
@@ -421,8 +616,13 @@ export default function ModalAlta({ paciente, aoFechar, aoSalvar, aoDarAlta }: P
               ← Voltar ao formulário
             </button>
             <p className="text-sm text-slate-500">
-              ✎ Clique em qualquer texto da folha para ajustar antes de imprimir.
+              ✎ Clique em qualquer texto da folha para ajustar. As edições ficam salvas.
             </p>
+            {qtdEditados > 0 && (
+              <button onClick={desfazerEdicoes} className="rounded-lg px-3 py-1.5 text-sm text-verde-800 underline-offset-2 hover:underline">
+                Desfazer edições manuais ({qtdEditados})
+              </button>
+            )}
             {aviso && <p className="text-sm text-red-700">{aviso}</p>}
             <button
               onClick={imprimir}
@@ -436,9 +636,13 @@ export default function ModalAlta({ paciente, aoFechar, aoSalvar, aoDarAlta }: P
               ref={previewRef}
               className="doc-preview"
               style={{ zoom: 0.8 }}
-              onBlur={() => ajustarTracejados(previewRef.current)}
+              onInput={aoEditarFolha}
+              onBlur={() => {
+                ajustarTracejados(previewRef.current);
+                guardarEdicoes();
+              }}
             >
-              <Folhas docs={docs} dados={{ nome: form.nome, prontuario: form.prontuario, data: dataEmissao }} editavel />
+              <Folhas itens={itensPreview} data={dataEmissao} />
             </div>
           </div>
         </div>

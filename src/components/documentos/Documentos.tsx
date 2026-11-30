@@ -1,23 +1,54 @@
 /* eslint-disable @next/next/no-img-element */
 import { Fragment } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { INSTITUICAO } from "@/lib/alta/instituicao";
 import { arquivo } from "@/lib/caminho";
 import type { Bloco, Documento } from "@/lib/alta/regras";
 
 type Dados = { nome: string; prontuario: string; data: string };
 
-/** Agrupa os documentos de 2 em 2: cada folha paisagem leva duas vias lado a lado. */
-export function Folhas({ docs, dados, editavel }: { docs: Documento[]; dados: Dados; editavel?: boolean }) {
-  const pares: Documento[][] = [];
-  for (let i = 0; i < docs.length; i += 2) pares.push(docs.slice(i, i + 2));
+export type Edicoes = Record<string, { sig: string; html: string }>;
+
+/** Assinatura simples (djb2) do HTML gerado: muda quando o formulário muda aquele documento. */
+function assinatura(t: string) {
+  let h = 5381;
+  for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+const DATA_RE = /<span data-hoje="">[^<]*<\/span>/g;
+
+/** Gera o HTML de cada documento (com a data em branco) e sua assinatura. */
+export function renderizarDocs(docs: Documento[], dados: Omit<Dados, "data">) {
+  return docs.map((doc) => {
+    const html = renderToStaticMarkup(<DocumentoView doc={doc} dados={{ ...dados, data: "" }} editavel />);
+    return { id: doc.id, html, sig: assinatura(html) };
+  });
+}
+
+/** Coloca a data de hoje nos campos de data (rodapé, canhoto). */
+export const comData = (html: string, data: string) => html.replace(DATA_RE, `<span data-hoje="">${data}</span>`);
+
+/** Lê o HTML editado de um documento, sem a data (para sempre reabrir com a data do dia). */
+export function lerEdicao(el: HTMLElement) {
+  const copia = el.cloneNode(true) as HTMLElement;
+  copia.querySelectorAll("[data-hoje]").forEach((d) => (d.textContent = ""));
+  return copia.innerHTML;
+}
+
+/**
+ * Folhas paisagem com 2 documentos lado a lado. O conteúdo de cada documento é HTML
+ * (gerado ou editado pelo usuário), editável direto na pré-visualização.
+ */
+export function Folhas({ itens, data }: { itens: { id: string; sig: string; html: string }[]; data: string }) {
+  const pares: (typeof itens)[] = [];
+  for (let i = 0; i < itens.length; i += 2) pares.push(itens.slice(i, i + 2));
   return (
     <>
       {pares.map((par, i) => (
         <section key={i} className="doc-folha">
           {par.map((d) => (
-            <div key={d.id} className="doc-via">
-              <DocumentoView doc={d} dados={dados} editavel={editavel} />
-            </div>
+            <div key={d.id} className="doc-via" data-doc={d.id} data-sig={d.sig} dangerouslySetInnerHTML={{ __html: comData(d.html, data) }} />
           ))}
           {par.length === 1 && <div className="doc-via" />}
         </section>
@@ -46,7 +77,7 @@ function Rodape({ data, fecho }: { data: string; fecho?: string }) {
       {fecho && <p className="doc-fecho">{fecho}</p>}
       <div className="doc-assin" />
       <p>
-        {INSTITUICAO.cidade} – {data}
+        {INSTITUICAO.cidade} – <span data-hoje="">{data}</span>
       </p>
     </footer>
   );
@@ -204,7 +235,7 @@ function DocumentoView({ doc, dados, editavel }: { doc: Documento; dados: Dados;
           <span className="humi-t humi-linha" style={{ top: "1.24in" }}>Paciente:{"_".repeat(80)}</span>
           <span className="humi-t humi-linha" style={{ top: "1.6in", right: "0.18in" }}>{"_".repeat(90)}</span>
           <span className="humi-t" style={{ left: "0.07in", top: "1.98in" }}>Prontuário: __________________</span>
-          <span className="humi-t" style={{ left: "0.07in", top: "2.33in", whiteSpace: "pre" }}>Data da Alta:   {dados.data}</span>
+          <span className="humi-t" style={{ left: "0.07in", top: "2.33in", whiteSpace: "pre" }}>Data da Alta:   <span data-hoje="">{dados.data}</span></span>
           <span className="humi-t" style={{ left: 0, right: 0, top: "3.0in", textAlign: "center" }}>___________________________</span>
           <span className="humi-t" style={{ left: 0, right: 0, top: "3.25in", textAlign: "center", fontSize: "10pt" }}>
             Médico assinatura e carimbo

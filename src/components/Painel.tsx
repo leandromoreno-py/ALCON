@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { compararLeito } from "@/lib/parsePacientes";
 import { brParaIso, isoParaBr } from "@/lib/alta/regras";
-import type { FormAlta } from "@/lib/alta/tipos";
 import { COLUNAS_PACIENTE, type LinhaPaciente, type Paciente } from "@/lib/types";
-import ModalAlta from "./ModalAlta";
+import ModalAlta, { type Rascunho } from "./ModalAlta";
 import ModalImportacao from "./ModalImportacao";
 import Relogio from "./Relogio";
 
 type Filtro = "todas" | "pendentes" | "emitidas";
+
+/** Ao sair da lista, a paciente perde também o rascunho e as edições salvas. */
+const SAIDA = () => ({ ativo: false, alta_em: new Date().toISOString(), alta_dados: null, alta_emitida_em: null });
 
 export default function Painel({
   pacientesIniciais,
@@ -125,7 +127,7 @@ export default function Painel({
       const noArquivo = new Set(linhas.map((l) => l.prontuario));
       const ids = pacientes.filter((p) => !noArquivo.has(p.prontuario)).map((p) => p.id);
       if (ids.length) {
-        const { error: e2 } = await supabase.from("pacientes").update({ ativo: false, alta_em: new Date().toISOString() }).in("id", ids);
+        const { error: e2 } = await supabase.from("pacientes").update(SAIDA()).in("id", ids);
         if (e2) setMensagem({ tipo: "erro", texto: `Admitidos, mas erro ao dar alta: ${e2.message}` });
         else altas = ids.length;
       }
@@ -135,17 +137,45 @@ export default function Painel({
     setMensagem({ tipo: "ok", texto: `${linhas.length} paciente(s) admitido(s)/atualizado(s)${altas ? `, ${altas} saída(s)` : ""}.` });
   }
 
-  async function salvarAlta(p: Paciente, form: FormAlta) {
-    const mudancas = {
-      alta_dados: form,
-      alta_emitida_em: new Date().toISOString(),
-      data_internacao: brParaIso(form.dataInternacao),
-    };
-    if (!demo) {
+  /** Rascunho guardado só na memória quando em demonstração. */
+  const rascunhosDemo = useRef<Map<string, Rascunho>>(new Map());
+
+  async function carregarRascunho(p: Paciente): Promise<Rascunho | null> {
+    if (demo) return rascunhosDemo.current.get(p.id) ?? null;
+    if (!p.tem_rascunho) return null;
+    const { data, error } = await createClient().from("pacientes").select("alta_dados").eq("id", p.id).single();
+    if (error) throw error;
+    return (data?.alta_dados as Rascunho | null) ?? null;
+  }
+
+  async function gravar(p: Paciente, mudancas: Record<string, unknown>, rascunho: Rascunho | null) {
+    if (demo) {
+      if (rascunho) rascunhosDemo.current.set(p.id, rascunho);
+      else rascunhosDemo.current.delete(p.id);
+    } else {
       const { error } = await createClient().from("pacientes").update(mudancas).eq("id", p.id);
       if (error) throw error;
     }
-    setPacientes((lista) => lista.map((x) => (x.id === p.id ? { ...x, ...mudancas } : x)));
+    const local = { ...mudancas, tem_rascunho: rascunho ? p.prontuario : null };
+    delete (local as Record<string, unknown>).alta_dados;
+    setPacientes((lista) => lista.map((x) => (x.id === p.id ? { ...x, ...local } : x)));
+  }
+
+  /** Salvamento automático do rascunho (formulário + folhas editadas). */
+  async function salvarRascunho(p: Paciente, r: Rascunho) {
+    const iso = brParaIso(r.dataInternacao);
+    await gravar(p, { alta_dados: r, ...(iso ? { data_internacao: iso } : {}) }, r);
+  }
+
+  /** Ao imprimir: salva e marca como emitido. */
+  async function salvarAlta(p: Paciente, r: Rascunho) {
+    const iso = brParaIso(r.dataInternacao);
+    await gravar(p, { alta_dados: r, alta_emitida_em: new Date().toISOString(), ...(iso ? { data_internacao: iso } : {}) }, r);
+  }
+
+  /** Apaga o rascunho da nuvem. */
+  async function limparRascunho(p: Paciente) {
+    await gravar(p, { alta_dados: null, alta_emitida_em: null }, null);
   }
 
   function sairDaEdicao() {
@@ -171,7 +201,7 @@ export default function Painel({
     if (!demo) {
       const { error } = await createClient()
         .from("pacientes")
-        .update({ ativo: false, alta_em: new Date().toISOString() })
+        .update(SAIDA())
         .in("id", ids);
       if (error) {
         setMensagem({ tipo: "erro", texto: `Erro ao excluir: ${error.message}` });
@@ -179,6 +209,7 @@ export default function Painel({
       }
     }
     const fora = new Set(ids);
+    ids.forEach((id) => rascunhosDemo.current.delete(id));
     setPacientes((lista) => lista.filter((p) => !fora.has(p.id)));
     setMensagem({ tipo: "ok", texto: `${ids.length} paciente(s) excluída(s) da lista.` });
     sairDaEdicao();
@@ -188,13 +219,14 @@ export default function Painel({
     if (!demo) {
       const { error } = await createClient()
         .from("pacientes")
-        .update({ ativo: false, alta_em: new Date().toISOString() })
+        .update(SAIDA())
         .eq("id", p.id);
       if (error) {
         setMensagem({ tipo: "erro", texto: `Erro ao retirar da lista: ${error.message}` });
         return;
       }
     }
+    rascunhosDemo.current.delete(p.id);
     setPacientes((lista) => lista.filter((x) => x.id !== p.id));
     setMensagem({ tipo: "ok", texto: `${p.nome} saiu da lista.` });
   }
@@ -438,6 +470,10 @@ export default function Painel({
                       <span className="inline-flex items-center gap-1 rounded-full bg-verde-100 px-2.5 py-0.5 text-xs font-medium text-verde-800 ring-1 ring-verde-300">
                         ✓ Emitidos {new Date(p.alta_emitida_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
                       </span>
+                    ) : p.tem_rascunho ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-verde-50 px-2.5 py-0.5 text-xs font-medium text-verde-700 ring-1 ring-verde-300">
+                        ✎ Rascunho salvo
+                      </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200">
                         Alta pendente
@@ -464,7 +500,10 @@ export default function Painel({
           key={selecionado.id}
           paciente={selecionado}
           aoFechar={() => setSelecionado(null)}
+          carregarRascunho={carregarRascunho}
+          aoRascunho={salvarRascunho}
           aoSalvar={salvarAlta}
+          aoLimpar={limparRascunho}
           aoDarAlta={darAlta}
         />
       )}
