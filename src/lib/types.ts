@@ -1,4 +1,5 @@
 import type { FormAlta } from "./alta/tipos";
+import type { Controle } from "./controle";
 
 export type Paciente = {
   id: string;
@@ -14,6 +15,8 @@ export type Paciente = {
   /** Indica se há rascunho salvo (vem na lista, sem trazer o rascunho inteiro). */
   tem_rascunho?: string | null;
   alta_emitida_em: string | null; // quando os documentos foram impressos
+  /** Situação (internado/alta) e estado dos papéis do dia */
+  controle?: Controle | null;
 };
 
 export type LinhaPaciente = Pick<Paciente, "leito" | "prontuario" | "nome"> & {
@@ -23,4 +26,4 @@ export type LinhaPaciente = Pick<Paciente, "leito" | "prontuario" | "nome"> & {
 
 /** Colunas da lista (leve: não traz o rascunho, só se ele existe). */
 export const COLUNAS_PACIENTE =
-  "id, leito, prontuario, nome, ativo, admitido_em, atualizado_em, data_internacao, alta_emitida_em, tem_rascunho:alta_dados->>prontuario";
+  "id, leito, prontuario, nome, ativo, admitido_em, atualizado_em, data_internacao, alta_emitida_em, controle, tem_rascunho:alta_dados->>prontuario";

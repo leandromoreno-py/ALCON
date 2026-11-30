@@ -7,12 +7,18 @@ import { brParaIso, isoParaBr } from "@/lib/alta/regras";
 import { COLUNAS_PACIENTE, type LinhaPaciente, type Paciente } from "@/lib/types";
 import ModalAlta, { type Rascunho } from "./ModalAlta";
 import ModalImportacao from "./ModalImportacao";
+import ControlePapeis from "./ControlePapeis";
+import { aplicarControle, hojeFortaleza, todosFinalizados, type Estado, type PapelId, type Situacao } from "@/lib/controle";
 import Relogio from "./Relogio";
 
-type Filtro = "todas" | "pendentes" | "emitidas";
+type Filtro = "todas" | "pendentes" | "emitidas" | "papeis";
 
 /** Ao sair da lista, a paciente perde também o rascunho e as edições salvas. */
-const SAIDA = () => ({ ativo: false, alta_em: new Date().toISOString(), alta_dados: null, alta_emitida_em: null });
+const SAIDA = () => ({ ativo: false, alta_em: new Date().toISOString(), alta_dados: null, alta_emitida_em: null, controle: null });
+
+/** Colunas: celular (2) · tablet/notebook (5, controle na 2ª faixa) · tela larga (6, tudo numa faixa) */
+const GRADE =
+  "grid-cols-[96px_minmax(0,1fr)] md:grid-cols-[104px_minmax(0,1fr)_118px_176px_104px] min-[112rem]:grid-cols-[104px_minmax(200px,1fr)_minmax(570px,1.4fr)_118px_176px_100px]";
 
 export default function Painel({
   pacientesIniciais,
@@ -31,6 +37,12 @@ export default function Painel({
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [menuAberto, setMenuAberto] = useState(false);
+  // Data de hoje (Fortaleza): à meia-noite os papéis voltam a "Pendente"
+  const [hoje, setHoje] = useState(hojeFortaleza);
+  useEffect(() => {
+    const id = setInterval(() => setHoje(hojeFortaleza()), 60_000);
+    return () => clearInterval(id);
+  }, []);
   // Modo "Edição": selecionar leitos para excluir da lista
   const [editando, setEditando] = useState(false);
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
@@ -64,11 +76,20 @@ export default function Painel({
   }, [demo]);
 
   const emitidas = pacientes.filter((p) => p.alta_emitida_em).length;
+  const papeisPendentes = pacientes.filter((p) => !todosFinalizados(p.controle, hoje)).length;
 
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     return pacientes
-      .filter((p) => (filtro === "pendentes" ? !p.alta_emitida_em : filtro === "emitidas" ? !!p.alta_emitida_em : true))
+      .filter((p) =>
+        filtro === "pendentes"
+          ? !p.alta_emitida_em
+          : filtro === "emitidas"
+            ? !!p.alta_emitida_em
+            : filtro === "papeis"
+              ? !todosFinalizados(p.controle, hoje)
+              : true
+      )
       .filter(
         (p) =>
           !termo ||
@@ -77,7 +98,7 @@ export default function Painel({
           p.prontuario.toLowerCase().includes(termo)
       )
       .sort((a, b) => compararLeito(a.leito, b.leito));
-  }, [pacientes, busca, filtro]);
+  }, [pacientes, busca, filtro, hoje]);
 
   const prontuariosAtivos = useMemo(() => new Set(pacientes.map((p) => p.prontuario)), [pacientes]);
 
@@ -178,6 +199,25 @@ export default function Painel({
     await gravar(p, { alta_dados: null, alta_emitida_em: null }, null);
   }
 
+  /** Muda a situação ou o estado de um papel (aparece na hora; grava no banco de forma atômica). */
+  async function mudarControle(p: Paciente, mud: { situacao?: Situacao; papel?: PapelId; estado?: Estado; texto?: string }) {
+    setPacientes((lista) => lista.map((x) => (x.id === p.id ? { ...x, controle: aplicarControle(x.controle, hoje, mud) } : x)));
+    if (demo) return;
+    const { data, error } = await createClient().rpc("alcon_controle", {
+      p_id: p.id,
+      p_situacao: mud.situacao ?? null,
+      p_papel: mud.papel ?? null,
+      p_estado: mud.estado ?? null,
+      p_texto: mud.texto ?? null,
+    });
+    if (error) {
+      setMensagem({ tipo: "erro", texto: `Erro ao salvar o controle: ${error.message}` });
+      await recarregar();
+      return;
+    }
+    setPacientes((lista) => lista.map((x) => (x.id === p.id ? { ...x, controle: data } : x)));
+  }
+
   function sairDaEdicao() {
     setEditando(false);
     setMarcados(new Set());
@@ -272,6 +312,16 @@ export default function Painel({
             {pacientes.length - emitidas > 0 && (
               <span className="rounded-full bg-verde-300 px-2 text-xs font-bold text-verde-950">{pacientes.length - emitidas}</span>
             )}
+          </button>
+          <button
+            onClick={() => {
+              setFiltro("papeis");
+              setMenuAberto(false);
+            }}
+            className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm hover:bg-white/5 ${filtro === "papeis" ? "bg-white/10 text-white" : "text-verde-100"}`}
+          >
+            Papéis pendentes
+            {papeisPendentes > 0 && <span className="rounded-full bg-amber-400 px-2 text-xs font-bold text-verde-950">{papeisPendentes}</span>}
           </button>
           <button
             onClick={() => {
@@ -421,12 +471,12 @@ export default function Painel({
               </button>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,42,29,0.05)]">
-              <div className="hidden grid-cols-[112px_1fr_150px_130px_170px_130px] gap-4 border-b border-slate-200 bg-slate-50/80 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 md:grid">
+            <div className="rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,42,29,0.05)]">
+              <div className={`hidden gap-x-4 rounded-t-2xl border-b border-slate-200 bg-slate-50/80 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 md:grid ${GRADE}`}>
                 <span>Leito</span>
                 <span>Paciente</span>
-                <span>Prontuário</span>
-                <span>Internação</span>
+                <span className="hidden min-[112rem]:block">Controle · situação e papéis</span>
+                <span>Prontuário · Internação</span>
                 <span>Documentos</span>
                 <span className="text-right">Ações</span>
               </div>
@@ -435,9 +485,9 @@ export default function Painel({
                 <div
                   key={p.id}
                   onClick={() => (editando ? alternarMarcado(p.id) : setSelecionado(p))}
-                  className={`group relative grid cursor-pointer ${editando && marcados.has(p.id) ? "bg-verde-100/70" : ""} grid-cols-[96px_1fr] items-center gap-x-4 gap-y-2 border-b border-slate-100 px-5 py-3.5 transition last:border-b-0 hover:bg-verde-50/60 md:grid-cols-[112px_1fr_150px_130px_170px_130px] ${
-                    p.alta_emitida_em ? "" : "before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-amber-400"
-                  }`}
+                  className={`group relative grid cursor-pointer grid-flow-row-dense items-center gap-x-4 gap-y-2.5 border-b border-slate-100 px-5 py-3.5 transition last:rounded-b-2xl last:border-b-0 hover:bg-verde-50/60 ${GRADE} ${
+                    editando && marcados.has(p.id) ? "bg-verde-100/70" : ""
+                  } ${todosFinalizados(p.controle, hoje) ? "" : "before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-amber-400"}`}
                 >
                   <span className="flex items-center gap-2">
                     {editando && (
@@ -461,28 +511,37 @@ export default function Painel({
                       )}
                       <span className="truncate">{p.nome.replace(/^RN\s+/, "")}</span>
                     </p>
-                    <p className="text-xs text-slate-500 md:hidden">Pront. {p.prontuario}</p>
+                    <p className="text-xs text-slate-500 md:hidden">
+                      Pront. {p.prontuario}
+                      {p.data_internacao ? ` · int. ${isoParaBr(p.data_internacao)}` : ""}
+                    </p>
                   </div>
-                  <span className="hidden font-mono text-sm text-slate-700 md:block">{p.prontuario}</span>
-                  <span className="hidden text-sm text-slate-700 md:block">{isoParaBr(p.data_internacao) || <span className="text-slate-400">—</span>}</span>
+                  {/* Controle: na 2ª faixa em telas menores, na mesma linha em telas largas */}
+                  <div className="col-span-full md:col-span-4 md:col-start-2 min-[112rem]:col-span-1 min-[112rem]:col-start-auto">
+                    <ControlePapeis controle={p.controle} hoje={hoje} desativado={editando} aoMudar={(m) => mudarControle(p, m)} />
+                  </div>
+                  <span className="hidden leading-tight md:block">
+                    <span className="block font-mono text-sm text-slate-700">{p.prontuario}</span>
+                    <span className="block text-xs text-slate-500">{isoParaBr(p.data_internacao) || "—"}</span>
+                  </span>
                   <span className="col-start-2 md:col-start-auto">
                     {p.alta_emitida_em ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-verde-100 px-2.5 py-0.5 text-xs font-medium text-verde-800 ring-1 ring-verde-300">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-verde-100 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-verde-800 ring-1 ring-verde-300">
                         ✓ Emitidos {new Date(p.alta_emitida_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
                       </span>
                     ) : p.tem_rascunho ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-verde-50 px-2.5 py-0.5 text-xs font-medium text-verde-700 ring-1 ring-verde-300">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-verde-50 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-verde-700 ring-1 ring-verde-300">
                         ✎ Rascunho salvo
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-amber-700 ring-1 ring-amber-200">
                         Alta pendente
                       </span>
                     )}
                   </span>
                   <span className="hidden justify-end md:flex">
-                    <span className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-verde-800 shadow-sm group-hover:border-verde-600 group-hover:bg-verde-900 group-hover:text-white">
-                      {editando ? (marcados.has(p.id) ? "Selecionada" : "Selecionar") : p.alta_emitida_em ? "Reabrir alta" : "Gerar alta"}
+                    <span className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium whitespace-nowrap text-verde-800 shadow-sm group-hover:border-verde-600 group-hover:bg-verde-900 group-hover:text-white">
+                      {editando ? (marcados.has(p.id) ? "Selecionada" : "Selecionar") : p.alta_emitida_em ? "Reabrir" : "Gerar alta"}
                     </span>
                   </span>
                 </div>
@@ -490,7 +549,7 @@ export default function Painel({
             </div>
           )}
           <p className="mt-3 text-right text-xs text-slate-500">
-            {pacientes.length} leito(s) ocupado(s) · {emitidas} com documentos emitidos
+            {pacientes.length} leito(s) ocupado(s) · {papeisPendentes} com papéis pendentes · {emitidas} com documentos emitidos
           </p>
         </main>
       </div>
