@@ -1,50 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Painel from "@/components/Painel";
 import { COLUNAS_PACIENTE, type Paciente } from "@/lib/types";
 
-type Estado =
-  | { fase: "carregando" }
-  | { fase: "pronto"; pacientes: Paciente[]; erro: string | null; usuario: string };
+type Estado = { fase: "carregando" } | { fase: "pronto"; pacientes: Paciente[]; erro: string | null };
 
-// Tudo roda no navegador: a sessão é verificada aqui e o Supabase (RLS)
-// só devolve dados para usuários logados.
+// Uso livre, sem login: a lista é compartilhada por todos que abrem o site.
 export default function Home() {
-  const router = useRouter();
   const [estado, setEstado] = useState<Estado>({ fase: "carregando" });
 
   useEffect(() => {
-    const supabase = createClient();
     let ativo = true;
-
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (!ativo) return;
-      if (!session) {
-        router.replace("/login/");
-        return;
-      }
-      const { data, error } = await supabase.from("pacientes").select(COLUNAS_PACIENTE).eq("ativo", true);
-      if (!ativo) return;
-      const email = session.user.email ?? "";
-      setEstado({
-        fase: "pronto",
-        pacientes: (data ?? []) as Paciente[],
-        erro: error ? error.message : null,
-        usuario: email.split("@")[0] || "usuário",
+    createClient()
+      .from("pacientes")
+      .select(COLUNAS_PACIENTE)
+      .eq("ativo", true)
+      .then(({ data, error }) => {
+        if (ativo) setEstado({ fase: "pronto", pacientes: (data ?? []) as Paciente[], erro: error ? error.message : null });
       });
-    });
-
-    const { data: sub } = supabase.auth.onAuthStateChange((evento) => {
-      if (evento === "SIGNED_OUT") router.replace("/login/");
-    });
     return () => {
       ativo = false;
-      sub.subscription.unsubscribe();
     };
-  }, [router]);
+  }, []);
 
   if (estado.fase === "carregando") {
     return (
@@ -58,5 +37,5 @@ export default function Home() {
     );
   }
 
-  return <Painel pacientesIniciais={estado.pacientes} erroInicial={estado.erro} usuario={estado.usuario} />;
+  return <Painel pacientesIniciais={estado.pacientes} erroInicial={estado.erro} usuario="Equipe" />;
 }

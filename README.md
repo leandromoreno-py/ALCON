@@ -5,7 +5,7 @@ Stack: **Next.js 16** (Vercel) + **Supabase** (banco + login) + **GitHub**.
 
 ## O que já funciona
 
-- Login por e-mail e senha (só a equipe cadastrada entra; nada é público).
+- **Uso livre, sem login e multiusuário**: todos que abrem o site veem e editam a mesma lista, atualizada ao vivo (Supabase Realtime). Atenção: quem tiver o link vê nomes e prontuários.
 - Topo com o título **ALCON** e a barra de comandos (hoje: *Admitir pacientes*; novos botões entram em `src/components/Painel.tsx`, no bloco "Barra de comandos").
 - Upload de `.txt` com 3 colunas — **Leito, Prontuário, Nome** — com pré-visualização antes de admitir.
 - Quadro de pacientes ordenado por leito, com busca e filtros (alta pendente / documentos emitidos).
@@ -31,11 +31,7 @@ O **prontuário** identifica o paciente: reenviar o arquivo atualiza leito e nom
 ## Como colocar no ar (≈15 min)
 
 ### 1. Supabase
-1. Crie um projeto em https://supabase.com (região **South America (São Paulo)**).
-2. **SQL Editor** → rode `supabase/migrations/0001_pacientes.sql` e depois `0002_alta.sql`.
-3. **Authentication → Users → Add user**: crie o usuário de cada pessoa da equipe (e-mail + senha, marque "Auto confirm").
-4. **Authentication → Sign In / Providers → Email**: desative **"Allow new users to sign up"** para ninguém se cadastrar sozinho.
-5. **Project Settings → API Keys**: copie a *Project URL* e a *Publishable key*.
+No **SQL Editor**, rode em ordem `0001_pacientes.sql`, `0002_alta.sql` e `0003_acesso_livre.sql` (já aplicados no projeto ALCON).
 
 ### 2. Publicação (GitHub Pages)
 O site é estático e publicado pelo GitHub Actions (`.github/workflows/pages.yml`) a cada push na `main`:
@@ -60,7 +56,6 @@ npm run dev                  # http://localhost:3000
 ```
 src/
   app/page.tsx              página principal (carrega pacientes do Supabase)
-  app/login/page.tsx        tela de login
   components/Painel.tsx     topo ALCON, comandos, lista, upload
   components/CartaoPaciente.tsx   retângulo de cada paciente
   components/ModalPaciente.tsx    popup do paciente (documentos entram aqui)

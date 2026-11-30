@@ -1,7 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { compararLeito, lerArquivoTexto, parsePacientes } from "@/lib/parsePacientes";
 import { brParaIso, isoParaBr } from "@/lib/alta/regras";
@@ -25,7 +24,6 @@ export default function Painel({
   usuario: string;
   demo?: boolean;
 }) {
-  const router = useRouter();
   const inputArquivo = useRef<HTMLInputElement>(null);
   const [pacientes, setPacientes] = useState(pacientesIniciais);
   const [selecionado, setSelecionado] = useState<Paciente | null>(null);
@@ -36,6 +34,30 @@ export default function Painel({
   const [mensagem, setMensagem] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(
     erroInicial ? { tipo: "erro", texto: `Erro ao carregar pacientes: ${erroInicial}` } : null
   );
+
+  // Multiusuário: qualquer mudança feita por outra pessoa atualiza a lista na hora.
+  useEffect(() => {
+    if (demo) return;
+    const supabase = createClient();
+    let fila: ReturnType<typeof setTimeout> | undefined;
+    const atualizar = () => {
+      clearTimeout(fila);
+      fila = setTimeout(async () => {
+        const { data, error } = await supabase.from("pacientes").select(COLUNAS_PACIENTE).eq("ativo", true);
+        if (!error && data) setPacientes(data as Paciente[]);
+      }, 300);
+    };
+    const canal = supabase
+      .channel("pacientes-ao-vivo")
+      .on("postgres_changes", { event: "*", schema: "public", table: "pacientes" }, atualizar)
+      .subscribe();
+    window.addEventListener("focus", atualizar);
+    return () => {
+      clearTimeout(fila);
+      window.removeEventListener("focus", atualizar);
+      supabase.removeChannel(canal);
+    };
+  }, [demo]);
 
   const emitidas = pacientes.filter((p) => p.alta_emitida_em).length;
 
@@ -140,11 +162,7 @@ export default function Painel({
     else setPacientes(data as Paciente[]);
   }
 
-  async function sair() {
-    if (demo) return;
-    await createClient().auth.signOut();
-    router.replace("/login/");
-  }
+
 
   const iniciais = usuario.slice(0, 2).toUpperCase();
 
@@ -195,9 +213,10 @@ export default function Painel({
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-roxo-600 text-xs font-bold">{iniciais}</div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{usuario}</p>
-            <button onClick={sair} className="text-xs text-roxo-100/70 hover:text-white">
-              Sair
-            </button>
+            <p className="flex items-center gap-1.5 text-xs text-roxo-100/70">
+              <span className={`h-1.5 w-1.5 rounded-full ${demo ? "bg-amber-400" : "bg-emerald-400"}`} />
+              {demo ? "Demonstração" : "Ao vivo · compartilhado"}
+            </p>
           </div>
         </div>
       </aside>
