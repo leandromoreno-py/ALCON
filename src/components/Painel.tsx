@@ -29,6 +29,10 @@ export default function Painel({
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [menuAberto, setMenuAberto] = useState(false);
+  // Modo "Edição": selecionar leitos para excluir da lista
+  const [editando, setEditando] = useState(false);
+  const [marcados, setMarcados] = useState<Set<string>>(new Set());
+  const [confirmandoExclusao, setConfirmandoExclusao] = useState(false);
   const [mensagem, setMensagem] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(
     erroInicial ? { tipo: "erro", texto: `Erro ao carregar pacientes: ${erroInicial}` } : null
   );
@@ -82,7 +86,13 @@ export default function Painel({
         const mapa = new Map(lista.map((p) => [p.prontuario, p]));
         for (const l of linhas) {
           const ex = mapa.get(l.prontuario);
-          mapa.set(l.prontuario, ex ? { ...ex, ...l } : { ...l, id: l.prontuario, ativo: true, admitido_em: agora, atualizado_em: agora, data_internacao: null, alta_dados: null, alta_emitida_em: null });
+          const dados = { leito: l.leito, nome: l.nome, ...(l.data_internacao ? { data_internacao: l.data_internacao } : {}) };
+          mapa.set(
+            l.prontuario,
+            ex
+              ? { ...ex, ...dados }
+              : { ...dados, prontuario: l.prontuario, id: l.prontuario, ativo: true, admitido_em: agora, atualizado_em: agora, data_internacao: l.data_internacao ?? null, alta_dados: null, alta_emitida_em: null }
+          );
         }
         const noArquivo = new Set(linhas.map((l) => l.prontuario));
         return [...mapa.values()].filter((p) => !substituir || noArquivo.has(p.prontuario));
@@ -91,9 +101,21 @@ export default function Painel({
       return;
     }
     const supabase = createClient();
-    const { error } = await supabase
-      .from("pacientes")
-      .upsert(linhas.map((l) => ({ ...l, ativo: true, alta_em: null })), { onConflict: "prontuario" });
+    // Linhas com data de internação atualizam a data; sem data, a data já salva é mantida
+    const comData = linhas.filter((l) => l.data_internacao);
+    const semData = linhas.filter((l) => !l.data_internacao);
+    const lote = (ls: LinhaPaciente[], incluirData: boolean) =>
+      ls.map((l) => ({
+        leito: l.leito,
+        prontuario: l.prontuario,
+        nome: l.nome,
+        ativo: true,
+        alta_em: null,
+        ...(incluirData ? { data_internacao: l.data_internacao } : {}),
+      }));
+    let error = null;
+    if (comData.length) error = (await supabase.from("pacientes").upsert(lote(comData, true), { onConflict: "prontuario" })).error;
+    if (!error && semData.length) error = (await supabase.from("pacientes").upsert(lote(semData, false), { onConflict: "prontuario" })).error;
     if (error) {
       setMensagem({ tipo: "erro", texto: `Erro ao admitir: ${error.message}` });
       return;
@@ -126,6 +148,42 @@ export default function Painel({
     setPacientes((lista) => lista.map((x) => (x.id === p.id ? { ...x, ...mudancas } : x)));
   }
 
+  function sairDaEdicao() {
+    setEditando(false);
+    setMarcados(new Set());
+    setConfirmandoExclusao(false);
+  }
+
+  function alternarMarcado(id: string) {
+    setConfirmandoExclusao(false);
+    setMarcados((m) => {
+      const n = new Set(m);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  }
+
+  /** Exclui da lista (o registro fica no banco como inativo; colar de novo readmite). */
+  async function excluirMarcados() {
+    const ids = [...marcados];
+    if (!ids.length) return;
+    if (!demo) {
+      const { error } = await createClient()
+        .from("pacientes")
+        .update({ ativo: false, alta_em: new Date().toISOString() })
+        .in("id", ids);
+      if (error) {
+        setMensagem({ tipo: "erro", texto: `Erro ao excluir: ${error.message}` });
+        return;
+      }
+    }
+    const fora = new Set(ids);
+    setPacientes((lista) => lista.filter((p) => !fora.has(p.id)));
+    setMensagem({ tipo: "ok", texto: `${ids.length} paciente(s) excluída(s) da lista.` });
+    sairDaEdicao();
+  }
+
   async function darAlta(p: Paciente) {
     if (!demo) {
       const { error } = await createClient()
@@ -155,19 +213,19 @@ export default function Painel({
     <div className="flex min-h-screen">
       {/* ================= Barra lateral ================= */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-roxo-900 text-white transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-verde-900 text-white transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
           menuAberto ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         <div className="flex items-center gap-3 px-5 py-5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400 text-lg font-black text-roxo-950 shadow">A</div>
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-verde-100 text-lg font-black text-verde-950 shadow">A</div>
           <div>
             <p className="font-bold tracking-wide">ALCON</p>
-            <p className="text-xs text-roxo-100/70">Sistema de alta obstétrica</p>
+            <p className="text-xs text-verde-300">Sistema de alta obstétrica</p>
           </div>
         </div>
         <nav className="flex-1 space-y-1 px-3">
-          <a className="flex items-center justify-between rounded-lg bg-roxo-700 px-3 py-2.5 text-sm font-semibold shadow-inner">
+          <a className="flex items-center justify-between rounded-lg bg-verde-700 px-3 py-2.5 text-sm font-semibold shadow-inner">
             Quadro de pacientes
             <span className="rounded-full bg-white/15 px-2 text-xs">{pacientes.length}</span>
           </a>
@@ -176,11 +234,11 @@ export default function Painel({
               setFiltro("pendentes");
               setMenuAberto(false);
             }}
-            className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm text-roxo-100/85 hover:bg-white/5"
+            className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm text-verde-100 hover:bg-white/5"
           >
             Alta pendente
             {pacientes.length - emitidas > 0 && (
-              <span className="rounded-full bg-amber-400 px-2 text-xs font-bold text-roxo-950">{pacientes.length - emitidas}</span>
+              <span className="rounded-full bg-verde-300 px-2 text-xs font-bold text-verde-950">{pacientes.length - emitidas}</span>
             )}
           </button>
           <button
@@ -188,17 +246,17 @@ export default function Painel({
               setFiltro("emitidas");
               setMenuAberto(false);
             }}
-            className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm text-roxo-100/85 hover:bg-white/5"
+            className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm text-verde-100 hover:bg-white/5"
           >
             Documentos emitidos
-            <span className="text-xs text-roxo-100/60">{emitidas}</span>
+            <span className="text-xs text-verde-300">{emitidas}</span>
           </button>
         </nav>
         <div className="flex items-center gap-3 border-t border-white/10 px-5 py-4">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-roxo-600 text-xs font-bold">{iniciais}</div>
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-verde-600 text-xs font-bold">{iniciais}</div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{usuario}</p>
-            <p className="flex items-center gap-1.5 text-xs text-roxo-100/70">
+            <p className="flex items-center gap-1.5 text-xs text-verde-300">
               <span className={`h-1.5 w-1.5 rounded-full ${demo ? "bg-amber-400" : "bg-emerald-400"}`} />
               {demo ? "Demonstração" : "Ao vivo · compartilhado"}
             </p>
@@ -215,7 +273,7 @@ export default function Painel({
               ☰
             </button>
             <div className="mr-2">
-              <h1 className="text-xl font-extrabold tracking-[0.18em] text-roxo-950">ALCON</h1>
+              <h1 className="text-xl font-extrabold tracking-[0.18em] text-verde-950">ALCON</h1>
               <p className="text-xs text-slate-500">
                 <Relogio /> · {pacientes.length} paciente(s) ativa(s)
               </p>
@@ -226,7 +284,7 @@ export default function Painel({
               placeholder="Buscar por nome, leito ou prontuário…"
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
-              className="inp order-last basis-full md:order-none md:w-auto md:min-w-48 md:flex-1 md:basis-0"
+              className="inp order-last basis-full md:order-none md:w-auto md:min-w-32 md:flex-1 md:basis-0"
             />
 
             {/* Barra de comandos — novos comandos entram aqui */}
@@ -234,28 +292,75 @@ export default function Painel({
               {(
                 [
                   ["todas", "Todas", pacientes.length],
-                  ["pendentes", "Alta pendente", pacientes.length - emitidas],
+                  ["pendentes", "Pendentes", pacientes.length - emitidas],
                   ["emitidas", "Emitidas", emitidas],
                 ] as [Filtro, string, number][]
               ).map(([f, rot, n]) => (
                 <button
                   key={f}
                   onClick={() => setFiltro(f)}
-                  className={`px-3 py-1.5 ${filtro === f ? "bg-roxo-50 font-semibold text-roxo-800" : "text-slate-600 hover:bg-slate-50"}`}
+                  className={`px-3 py-1.5 ${filtro === f ? "bg-verde-50 font-semibold text-verde-800" : "text-slate-600 hover:bg-slate-50"}`}
                 >
                   {rot} <span className="text-xs opacity-60">{n}</span>
                 </button>
               ))}
             </div>
             <button
+              onClick={() => (editando ? sairDaEdicao() : setEditando(true))}
+              aria-pressed={editando}
+              className={`rounded-lg border px-4 py-2 text-sm font-semibold shadow-sm ${
+                editando ? "border-verde-800 bg-verde-100 text-verde-950" : "border-verde-300 bg-white text-verde-800 hover:bg-verde-50"
+              }`}
+            >
+              {editando ? "✓ Concluir" : "✎ Edição"}
+            </button>
+            <button
               onClick={() => setAdmitindo(true)}
-              className="rounded-lg bg-roxo-900 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-roxo-800"
+              className="rounded-lg bg-verde-900 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-verde-800"
             >
               + Admitir pacientes
             </button>
           </div>
+          {editando && (
+            <div className="flex flex-wrap items-center gap-3 border-t border-verde-300 bg-verde-100 px-4 py-2.5 text-sm sm:px-6">
+              <label className="flex cursor-pointer items-center gap-2 font-medium text-verde-950">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-verde-800"
+                  checked={visiveis.length > 0 && visiveis.every((p) => marcados.has(p.id))}
+                  onChange={(e) => {
+                    setConfirmandoExclusao(false);
+                    setMarcados(e.target.checked ? new Set(visiveis.map((p) => p.id)) : new Set());
+                  }}
+                />
+                Selecionar todos{busca || filtro !== "todas" ? " (filtrados)" : ""}
+              </label>
+              <span className="text-verde-800">{marcados.size} selecionado(s)</span>
+              <div className="ml-auto flex items-center gap-2">
+                {confirmandoExclusao ? (
+                  <>
+                    <span className="font-medium text-red-800">Excluir {marcados.size} paciente(s) da lista?</span>
+                    <button onClick={() => setConfirmandoExclusao(false)} className="rounded-md px-3 py-1.5 text-slate-700 hover:bg-white/60">
+                      Cancelar
+                    </button>
+                    <button onClick={excluirMarcados} className="rounded-md bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-700">
+                      Sim, excluir
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    disabled={marcados.size === 0}
+                    onClick={() => setConfirmandoExclusao(true)}
+                    className="rounded-md bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+                  >
+                    Excluir selecionados
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           {demo && (
-            <p className="border-t border-roxo-100 bg-roxo-50 px-6 py-1.5 text-xs text-roxo-700">
+            <p className="border-t border-verde-100 bg-verde-50 px-6 py-1.5 text-xs text-verde-700">
               Ambiente de demonstração — nada é salvo no banco. Não insira dados reais de pacientes.
             </p>
           )}
@@ -274,18 +379,18 @@ export default function Painel({
           )}
 
           {pacientes.length === 0 ? (
-            <div className="rounded-2xl border-2 border-dashed border-roxo-100 bg-white px-6 py-16 text-center">
-              <p className="mb-1 font-semibold text-roxo-950">Nenhuma paciente na lista</p>
+            <div className="rounded-2xl border-2 border-dashed border-verde-100 bg-white px-6 py-16 text-center">
+              <p className="mb-1 font-semibold text-verde-950">Nenhuma paciente na lista</p>
               <p className="mb-5 text-sm text-slate-500">
                 Cole a lista do sistema (Leito, Nome, Prontuário) ou carregue um .txt.
               </p>
-              <button onClick={() => setAdmitindo(true)} className="rounded-lg bg-roxo-900 px-4 py-2 text-sm font-semibold text-white hover:bg-roxo-800">
+              <button onClick={() => setAdmitindo(true)} className="rounded-lg bg-verde-900 px-4 py-2 text-sm font-semibold text-white hover:bg-verde-800">
                 Colar lista / carregar .txt
               </button>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(30,10,46,0.05)]">
-              <div className="hidden grid-cols-[90px_1fr_150px_130px_170px_130px] gap-4 border-b border-slate-200 bg-slate-50/80 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 md:grid">
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,42,29,0.05)]">
+              <div className="hidden grid-cols-[112px_1fr_150px_130px_170px_130px] gap-4 border-b border-slate-200 bg-slate-50/80 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 md:grid">
                 <span>Leito</span>
                 <span>Paciente</span>
                 <span>Prontuário</span>
@@ -297,16 +402,28 @@ export default function Painel({
               {visiveis.map((p) => (
                 <div
                   key={p.id}
-                  onClick={() => setSelecionado(p)}
-                  className={`group relative grid cursor-pointer grid-cols-[70px_1fr] items-center gap-x-4 gap-y-2 border-b border-slate-100 px-5 py-3.5 transition last:border-b-0 hover:bg-roxo-50/60 md:grid-cols-[90px_1fr_150px_130px_170px_130px] ${
+                  onClick={() => (editando ? alternarMarcado(p.id) : setSelecionado(p))}
+                  className={`group relative grid cursor-pointer ${editando && marcados.has(p.id) ? "bg-verde-100/70" : ""} grid-cols-[96px_1fr] items-center gap-x-4 gap-y-2 border-b border-slate-100 px-5 py-3.5 transition last:border-b-0 hover:bg-verde-50/60 md:grid-cols-[112px_1fr_150px_130px_170px_130px] ${
                     p.alta_emitida_em ? "" : "before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-amber-400"
                   }`}
                 >
-                  <span className="flex h-10 w-fit min-w-12 items-center justify-center rounded-lg border border-roxo-100 bg-roxo-50 px-2 text-sm font-bold text-roxo-800">
-                    {p.leito}
+                  <span className="flex items-center gap-2">
+                    {editando && (
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 shrink-0 accent-verde-800"
+                        checked={marcados.has(p.id)}
+                        onChange={() => alternarMarcado(p.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`Selecionar leito ${p.leito}`}
+                      />
+                    )}
+                    <span className="flex h-10 w-fit min-w-12 items-center justify-center rounded-lg border border-verde-300 bg-verde-50 px-2 text-sm font-bold text-verde-800">
+                      {p.leito}
+                    </span>
                   </span>
                   <div className="min-w-0">
-                    <p className="flex items-center gap-2 font-semibold uppercase text-roxo-950" title={p.nome}>
+                    <p className="flex items-center gap-2 font-semibold uppercase text-verde-950" title={p.nome}>
                       {/^RN\b/.test(p.nome) && (
                         <span className="shrink-0 rounded bg-pink-100 px-1.5 py-0.5 text-[10px] font-bold text-pink-700">RN</span>
                       )}
@@ -318,7 +435,7 @@ export default function Painel({
                   <span className="hidden text-sm text-slate-700 md:block">{isoParaBr(p.data_internacao) || <span className="text-slate-400">—</span>}</span>
                   <span className="col-start-2 md:col-start-auto">
                     {p.alta_emitida_em ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-emerald-200">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-verde-100 px-2.5 py-0.5 text-xs font-medium text-verde-800 ring-1 ring-verde-300">
                         ✓ Emitidos {new Date(p.alta_emitida_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
                       </span>
                     ) : (
@@ -328,8 +445,8 @@ export default function Painel({
                     )}
                   </span>
                   <span className="hidden justify-end md:flex">
-                    <span className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-roxo-800 shadow-sm group-hover:border-roxo-600 group-hover:bg-roxo-900 group-hover:text-white">
-                      {p.alta_emitida_em ? "Reabrir alta" : "Gerar alta"}
+                    <span className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-verde-800 shadow-sm group-hover:border-verde-600 group-hover:bg-verde-900 group-hover:text-white">
+                      {editando ? (marcados.has(p.id) ? "Selecionada" : "Selecionar") : p.alta_emitida_em ? "Reabrir alta" : "Gerar alta"}
                     </span>
                   </span>
                 </div>

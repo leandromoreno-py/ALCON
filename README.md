@@ -18,7 +18,7 @@ Textos clínicos e regras ficam em `src/lib/alta/regras.ts`; cabeçalho/logos/ci
 
 ### Formato do .txt
 
-Uma linha por paciente. Separador pode ser TAB, `;`, `|`, `,` ou espaços (aí o 1º termo é o leito, o 2º o prontuário e o resto o nome). Cabeçalho é opcional. Aceita arquivos em UTF-8 ou ANSI/Windows-1252. Exemplo em `exemplos/pacientes-exemplo.txt`:
+Uma linha por paciente: **Leito, Nome, Prontuário, Data de internação (dd/mm/aaaa)** — pode colar direto do sistema. A data é opcional. Separador pode ser TAB, `;`, `|`, `,` ou espaços (aí o 1º termo é o leito, o 2º o prontuário e o resto o nome). Cabeçalho é opcional. Aceita arquivos em UTF-8 ou ANSI/Windows-1252. Exemplo em `exemplos/pacientes-exemplo.txt`:
 
 ```
 Leito	Prontuário	Nome

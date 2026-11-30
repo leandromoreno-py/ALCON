@@ -52,6 +52,54 @@ function Rodape({ data, fecho }: { data: string; fecho?: string }) {
   );
 }
 
+function escapar(t: string) {
+  return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/**
+ * Ajusta a quantidade de traços entre o medicamento e a quantidade para que o conjunto
+ * "Medicamento ------------ quantidade" ocupe exatamente uma linha, sem quebra.
+ * Funciona também depois de o texto ser editado na pré-visualização.
+ */
+export function ajustarTracejados(raiz: HTMLElement | null) {
+  if (!raiz) return;
+  raiz.querySelectorAll<HTMLElement>("[data-med]").forEach((el) => {
+    const texto = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+    const m = texto.match(/^(.*?)\s*-{2,}\s*(.*)$/);
+    if (!m) return;
+    const [, esquerda, direita] = m;
+    const montar = (n: number) => {
+      el.textContent = `${esquerda} ${"-".repeat(n)}${direita ? " " + direita : ""}`;
+    };
+    const cabe = () => el.scrollWidth <= el.clientWidth;
+
+    // Se nem com 3 traços cabe, reduz um pouco a fonte desta linha
+    el.style.fontSize = "";
+    montar(3);
+    let tamanho = parseFloat(getComputedStyle(el).fontSize);
+    for (let i = 0; i < 12 && !cabe(); i++) {
+      tamanho -= 0.5;
+      el.style.fontSize = `${tamanho}px`;
+    }
+    // Busca o maior número de traços que ainda cabe na linha
+    let lo = 3;
+    let hi = 8;
+    montar(hi);
+    while (cabe() && hi < 600) {
+      lo = hi;
+      hi *= 2;
+      montar(hi);
+    }
+    while (hi - lo > 1) {
+      const meio = (lo + hi) >> 1;
+      montar(meio);
+      if (cabe()) lo = meio;
+      else hi = meio;
+    }
+    montar(lo);
+  });
+}
+
 /** Texto com trechos **em negrito**. */
 function Rico({ texto }: { texto: string }) {
   return (
@@ -86,13 +134,13 @@ function BlocoView({ b }: { b: Bloco }) {
         <ol className="doc-itens">
           {b.itens.map((it, i) => (
             <li key={i}>
-              <div className="doc-itemLinha">
-                <span>
-                  {i + 1} - {it.nome}
-                </span>
-                <span className="doc-traco" />
-                <span>{it.quantidade}</span>
-              </div>
+              {/* "1 - Medicamento ------------- quantidade": os traços são recalculados
+                  por ajustarTracejados() para o conjunto caber numa linha só. */}
+              <p
+                className="doc-med"
+                data-med=""
+                dangerouslySetInnerHTML={{ __html: escapar(`${i + 1} - ${it.nome} ${"-".repeat(8)} ${it.quantidade}`) }}
+              />
               <p className="doc-poso">{it.posologia}</p>
             </li>
           ))}

@@ -28,7 +28,7 @@ export default function Modal({ aberto, aoFechar, titulo, children, largura = "m
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-roxo-950/55 p-3 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-verde-950/55 p-3 backdrop-blur-[2px] sm:p-6"
       onMouseDown={(e) => e.target === e.currentTarget && aoFechar()}
       role="dialog"
       aria-modal="true"

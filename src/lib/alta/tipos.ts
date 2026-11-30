@@ -11,7 +11,19 @@ export type Planejamento =
   | "desogestrel";
 export type Puerperio = "ubs" | "pne_humi";
 
-export type Via = "USO ORAL" | "USO INJETÁVEL" | "USO INTRAMUSCULAR" | "USO TÓPICO" | "USO VAGINAL";
+/** Vias sugeridas (o campo aceita qualquer texto). */
+export const VIAS = [
+  "USO ORAL",
+  "USO SUBCUTÂNEO",
+  "USO INTRAMUSCULAR",
+  "USO INTRAVENOSO",
+  "USO INJETÁVEL",
+  "USO TÓPICO",
+  "USO VAGINAL",
+  "USO RETAL",
+  "USO OFTÁLMICO",
+  "USO INALATÓRIO",
+];
 
 export type ItemReceita = {
   uid: string;
@@ -25,18 +37,22 @@ export type ItemReceita = {
 export type FormAlta = {
   nome: string;
   prontuario: string;
-  dataInternacao: string; // dd/mm/aaaa
-  dataParto: string; // dd/mm/aaaa — início do atestado
+  dataInternacao: string; // dd/mm/aaaa — também é a data de início do atestado/licença
   tipo: TipoInternacao | null;
   condicoes: Condicao[];
   hb: FaixaHb;
   alergiaDipirona: boolean;
   receita: ItemReceita[];
-  folhaParte: { via: Via; itens: ItemReceita[] };
+  /** Receituários extras: cada um com sua via e sua lista de medicamentos. */
+  folhasParte: FolhaParte[];
   planejamento: Planejamento[];
   puerperio: Puerperio | null;
-  receituarioLivre: string;
+  /** Receituários livres: título (ex.: "USO ORAL") + texto. */
+  livres: ReceituarioLivre[];
 };
+
+export type FolhaParte = { uid: string; via: string; itens: ItemReceita[] };
+export type ReceituarioLivre = { uid: string; titulo: string; texto: string };
 
 export const ROTULOS = {
   tipo: {

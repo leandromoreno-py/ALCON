@@ -8,8 +8,9 @@ export type ResultadoParse = {
 type Ordem = "leito-pront-nome" | "leito-nome-pront";
 
 /**
- * Interpreta a lista colada ou enviada em .txt com 3 colunas: Leito, Nome e Prontuário,
- * em qualquer uma das duas ordens (Leito/Nome/Prontuário ou Leito/Prontuário/Nome).
+ * Interpreta a lista colada ou enviada em .txt: Leito, Nome, Prontuário e (opcional) Data de internação,
+ * ex.: "2301A	IVANA BORGES RABELO	16111001	24/11/2026".
+ * Nome e prontuário podem vir em qualquer ordem; a data (dd/mm/aaaa) é reconhecida onde estiver.
  * - Separação por TAB (padrão ao copiar de planilhas/sistemas), ";", "|", "," ou espaços.
  * - A ordem vem do cabeçalho, quando houver; senão, a coluna só com números é o prontuário.
  * - Ignora linhas vazias e limpa sobras como ")" no prontuário.
@@ -34,7 +35,15 @@ export function parsePacientes(texto: string): ResultadoParse {
       return;
     }
 
-    const partes = dividir(linha, ordemCabecalho);
+    // Data de internação (dd/mm/aaaa, com hora opcional) sai da linha antes de separar as colunas
+    let dataInternacao: string | null = null;
+    const semData = linha.replace(/(^|[\s\t;|,])(\d{1,2})\/(\d{1,2})\/(\d{4})(\s+\d{1,2}:\d{2}(:\d{2})?)?(?=$|[\s\t;|,])/, (_t, ini, d, m, a) => {
+      const dd = Number(d), mm = Number(m);
+      if (dd >= 1 && dd <= 31 && mm >= 1 && mm <= 12) dataInternacao = `${a}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+      return dataInternacao ? ini : _t;
+    }).trim();
+
+    const partes = dividir(semData, ordemCabecalho);
     if (!partes) {
       avisos.push(`Linha ${n} ignorada (esperado: Leito, Nome, Prontuário): "${linha}"`);
       return;
@@ -47,7 +56,7 @@ export function parsePacientes(texto: string): ResultadoParse {
     if (porProntuario.has(prontuario)) {
       avisos.push(`Prontuário ${prontuario} repetido; vale a linha ${n}.`);
     }
-    porProntuario.set(prontuario, { leito, prontuario, nome: nome.toUpperCase() });
+    porProntuario.set(prontuario, { leito, prontuario, nome: nome.toUpperCase(), data_internacao: dataInternacao });
   });
 
   return { pacientes: [...porProntuario.values()], avisos };

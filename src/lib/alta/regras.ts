@@ -1,4 +1,4 @@
-import type { FaixaHb, FormAlta, ItemReceita, Planejamento } from "./tipos";
+import type { FaixaHb, FolhaParte, FormAlta, ItemReceita, Planejamento, ReceituarioLivre } from "./tipos";
 
 /* ============================================================
  * Modelos de texto e regras de geração dos documentos de alta.
@@ -62,17 +62,44 @@ export function formInicial(p: {
     nome: p.nome,
     prontuario: p.prontuario,
     dataInternacao: di,
-    dataParto: di,
     tipo: null,
     condicoes: [],
     hb: "maior11",
     alergiaDipirona: false,
     receita: receitaPadrao("maior11", false),
-    folhaParte: { via: "USO ORAL", itens: [] },
+    folhasParte: [],
     planejamento: [],
     puerperio: "ubs",
-    receituarioLivre: "",
+    livres: [],
   };
+}
+
+export const novaFolhaParte = (via = "USO ORAL"): FolhaParte => ({
+  uid: novoUid(),
+  via,
+  itens: [{ uid: novoUid(), nome: "", quantidade: "", posologia: "" }],
+});
+
+export const novoLivre = (): ReceituarioLivre => ({ uid: novoUid(), titulo: "", texto: "" });
+
+/** Converte rascunhos salvos em versões anteriores do formulário. */
+export function migrarForm(base: FormAlta, salvo: Record<string, unknown> | null): FormAlta {
+  if (!salvo) return base;
+  const f = { ...base, ...salvo } as FormAlta & {
+    folhaParte?: { via: string; itens: ItemReceita[] };
+    receituarioLivre?: string;
+    dataParto?: string;
+  };
+  if (!Array.isArray(f.folhasParte)) {
+    f.folhasParte = f.folhaParte?.itens?.length ? [{ uid: novoUid(), via: f.folhaParte.via, itens: f.folhaParte.itens }] : [];
+  }
+  if (!Array.isArray(f.livres)) {
+    f.livres = f.receituarioLivre?.trim() ? [{ uid: novoUid(), titulo: "", texto: f.receituarioLivre }] : [];
+  }
+  delete f.folhaParte;
+  delete f.receituarioLivre;
+  delete f.dataParto;
+  return f;
 }
 
 /* ------------------------- Documentos ------------------------- */
@@ -141,10 +168,10 @@ const PLANEJAMENTO: Record<Planejamento, Documento[]> = {
     ]),
   ],
   implanon: [
-    receita("implanon", "Encaminhamento Implanon", [
+    receita("implanon", "Encaminhamento Implanon (UBS)", [
       { t: "espaco" },
       destaque(
-        "ENCAMINHO AO AMBULATÓRIO DE PLANEJAMENTO FAMILIAR. PACIENTE COM INTERESSE EM COLOCAÇÃO DE IMPLANON."
+        "ENCAMINHO A UNIDADE BÁSICA DE SAÚDE PARA ORIENTAÇÕES SOBRE PLANEJAMENTO FAMILIAR. PACIENTE COM INTERESSE EM COLOCAÇÃO DE IMPLANON."
       ),
     ]),
   ],
@@ -211,7 +238,8 @@ export function gerarDocumentos(f: FormAlta): Documento[] {
   const docs: Documento[] = [];
   const nome = f.nome.toUpperCase();
   const pront = f.prontuario;
-  const inicio = f.dataParto || "___/___/_____";
+  // A alta é referente à data de internação: atestado e licença contam a partir dela.
+  const inicio = f.dataInternacao || "___/___/_____";
 
   // 1. Receituário principal
   const itens = f.receita.filter(preenchido);
@@ -239,11 +267,13 @@ export function gerarDocumentos(f: FormAlta): Documento[] {
     );
   }
 
-  // 3. Folha à parte
-  const extras = f.folhaParte.itens.filter(preenchido);
-  if (extras.length) {
-    docs.push(receita("folha-parte", "Medicamentos (folha à parte)", [{ t: "via", texto: f.folhaParte.via }, { t: "itens", itens: extras.map(limpa) }]));
-  }
+  // 3. Folhas à parte (uma por via)
+  f.folhasParte.forEach((fp, i) => {
+    const itens = fp.itens.filter(preenchido);
+    if (!itens.length) return;
+    const via = (fp.via || "USO ORAL").toUpperCase();
+    docs.push(receita(`folha-parte-${i}`, `Folha à parte · ${via}`, [{ t: "via", texto: via }, { t: "itens", itens: itens.map(limpa) }]));
+  });
 
   // 4. Tipo de internação
   if (f.tipo === "parto_normal" || f.tipo === "parto_cesareo") {
@@ -358,16 +388,14 @@ export function gerarDocumentos(f: FormAlta): Documento[] {
     docs.push({ kind: "canhoto", id: "canhoto", rotulo: "Canhoto de marcação HUMI" });
   }
 
-  // 8. Receituário livre
-  if (f.receituarioLivre.trim()) {
-    docs.push(
-      receita(
-        "livre",
-        "Receituário livre",
-        f.receituarioLivre.split(/\n/).map((linha) => (linha.trim() ? { t: "p", texto: linha } : { t: "espaco" }))
-      )
-    );
-  }
+  // 8. Receituários livres (título opcional + texto)
+  f.livres.forEach((l, i) => {
+    if (!l.texto.trim() && !l.titulo.trim()) return;
+    const blocos: Bloco[] = [];
+    if (l.titulo.trim()) blocos.push({ t: "via", texto: l.titulo.trim().toUpperCase() });
+    l.texto.split(/\n/).forEach((linha) => blocos.push(linha.trim() ? { t: "p", texto: linha } : { t: "espaco" }));
+    docs.push(receita(`livre-${i}`, l.titulo.trim() ? `Receituário livre · ${l.titulo.trim()}` : "Receituário livre", blocos));
+  });
 
   // 9. Folhas próprias (MRPA / glicemia)
   if (c.has("has")) docs.push({ kind: "mrpa", id: "mrpa", rotulo: "MRPA" });
