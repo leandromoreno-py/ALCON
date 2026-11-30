@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { compararLeito, lerArquivoTexto, parsePacientes } from "@/lib/parsePacientes";
+import { compararLeito } from "@/lib/parsePacientes";
 import { brParaIso, isoParaBr } from "@/lib/alta/regras";
 import type { FormAlta } from "@/lib/alta/tipos";
 import { COLUNAS_PACIENTE, type LinhaPaciente, type Paciente } from "@/lib/types";
@@ -10,7 +10,6 @@ import ModalAlta from "./ModalAlta";
 import ModalImportacao from "./ModalImportacao";
 import Relogio from "./Relogio";
 
-type Importacao = { nomeArquivo: string; linhas: LinhaPaciente[]; avisos: string[] };
 type Filtro = "todas" | "pendentes" | "emitidas";
 
 export default function Painel({
@@ -24,10 +23,9 @@ export default function Painel({
   usuario: string;
   demo?: boolean;
 }) {
-  const inputArquivo = useRef<HTMLInputElement>(null);
   const [pacientes, setPacientes] = useState(pacientesIniciais);
   const [selecionado, setSelecionado] = useState<Paciente | null>(null);
-  const [importacao, setImportacao] = useState<Importacao | null>(null);
+  const [admitindo, setAdmitindo] = useState(false);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [menuAberto, setMenuAberto] = useState(false);
@@ -77,45 +75,32 @@ export default function Painel({
 
   const prontuariosAtivos = useMemo(() => new Set(pacientes.map((p) => p.prontuario)), [pacientes]);
 
-  async function aoEscolherArquivo(e: React.ChangeEvent<HTMLInputElement>) {
-    const arquivo = e.target.files?.[0];
-    e.target.value = "";
-    if (!arquivo) return;
-    const { pacientes: linhas, avisos } = parsePacientes(await lerArquivoTexto(arquivo));
-    if (linhas.length === 0) {
-      setMensagem({ tipo: "erro", texto: "Nenhum paciente encontrado. Formato esperado: Leito, Prontuário, Nome (uma linha por paciente)." });
-      return;
-    }
-    setImportacao({ nomeArquivo: arquivo.name, linhas, avisos });
-  }
-
-  async function admitir({ substituir }: { substituir: boolean }) {
-    if (!importacao) return;
+  async function admitir(linhas: LinhaPaciente[], { substituir }: { substituir: boolean }) {
     if (demo) {
       const agora = new Date().toISOString();
       setPacientes((lista) => {
         const mapa = new Map(lista.map((p) => [p.prontuario, p]));
-        for (const l of importacao.linhas) {
+        for (const l of linhas) {
           const ex = mapa.get(l.prontuario);
           mapa.set(l.prontuario, ex ? { ...ex, ...l } : { ...l, id: l.prontuario, ativo: true, admitido_em: agora, atualizado_em: agora, data_internacao: null, alta_dados: null, alta_emitida_em: null });
         }
-        const noArquivo = new Set(importacao.linhas.map((l) => l.prontuario));
+        const noArquivo = new Set(linhas.map((l) => l.prontuario));
         return [...mapa.values()].filter((p) => !substituir || noArquivo.has(p.prontuario));
       });
-      setImportacao(null);
+      setAdmitindo(false);
       return;
     }
     const supabase = createClient();
     const { error } = await supabase
       .from("pacientes")
-      .upsert(importacao.linhas.map((l) => ({ ...l, ativo: true, alta_em: null })), { onConflict: "prontuario" });
+      .upsert(linhas.map((l) => ({ ...l, ativo: true, alta_em: null })), { onConflict: "prontuario" });
     if (error) {
       setMensagem({ tipo: "erro", texto: `Erro ao admitir: ${error.message}` });
       return;
     }
     let altas = 0;
     if (substituir) {
-      const noArquivo = new Set(importacao.linhas.map((l) => l.prontuario));
+      const noArquivo = new Set(linhas.map((l) => l.prontuario));
       const ids = pacientes.filter((p) => !noArquivo.has(p.prontuario)).map((p) => p.id);
       if (ids.length) {
         const { error: e2 } = await supabase.from("pacientes").update({ ativo: false, alta_em: new Date().toISOString() }).in("id", ids);
@@ -124,8 +109,8 @@ export default function Painel({
       }
     }
     await recarregar();
-    setImportacao(null);
-    setMensagem({ tipo: "ok", texto: `${importacao.linhas.length} paciente(s) admitido(s)/atualizado(s)${altas ? `, ${altas} saída(s)` : ""}.` });
+    setAdmitindo(false);
+    setMensagem({ tipo: "ok", texto: `${linhas.length} paciente(s) admitido(s)/atualizado(s)${altas ? `, ${altas} saída(s)` : ""}.` });
   }
 
   async function salvarAlta(p: Paciente, form: FormAlta) {
@@ -263,12 +248,11 @@ export default function Painel({
               ))}
             </div>
             <button
-              onClick={() => inputArquivo.current?.click()}
+              onClick={() => setAdmitindo(true)}
               className="rounded-lg bg-roxo-900 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-roxo-800"
             >
-              + Admitir pacientes (.txt)
+              + Admitir pacientes
             </button>
-            <input ref={inputArquivo} type="file" accept=".txt,.tsv,.csv,text/plain" className="hidden" onChange={aoEscolherArquivo} />
           </div>
           {demo && (
             <p className="border-t border-roxo-100 bg-roxo-50 px-6 py-1.5 text-xs text-roxo-700">
@@ -293,10 +277,10 @@ export default function Painel({
             <div className="rounded-2xl border-2 border-dashed border-roxo-100 bg-white px-6 py-16 text-center">
               <p className="mb-1 font-semibold text-roxo-950">Nenhuma paciente na lista</p>
               <p className="mb-5 text-sm text-slate-500">
-                Envie um .txt com 3 colunas: <b>Leito</b>, <b>Prontuário</b>, <b>Nome</b>.
+                Cole a lista do sistema (Leito, Nome, Prontuário) ou carregue um .txt.
               </p>
-              <button onClick={() => inputArquivo.current?.click()} className="rounded-lg bg-roxo-900 px-4 py-2 text-sm font-semibold text-white hover:bg-roxo-800">
-                Escolher arquivo
+              <button onClick={() => setAdmitindo(true)} className="rounded-lg bg-roxo-900 px-4 py-2 text-sm font-semibold text-white hover:bg-roxo-800">
+                Colar lista / carregar .txt
               </button>
             </div>
           ) : (
@@ -322,7 +306,12 @@ export default function Painel({
                     {p.leito}
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate font-semibold uppercase text-roxo-950" title={p.nome}>{p.nome}</p>
+                    <p className="flex items-center gap-2 font-semibold uppercase text-roxo-950" title={p.nome}>
+                      {/^RN\b/.test(p.nome) && (
+                        <span className="shrink-0 rounded bg-pink-100 px-1.5 py-0.5 text-[10px] font-bold text-pink-700">RN</span>
+                      )}
+                      <span className="truncate">{p.nome.replace(/^RN\s+/, "")}</span>
+                    </p>
                     <p className="text-xs text-slate-500 md:hidden">Pront. {p.prontuario}</p>
                   </div>
                   <span className="hidden font-mono text-sm text-slate-700 md:block">{p.prontuario}</span>
@@ -363,16 +352,8 @@ export default function Painel({
         />
       )}
 
-      {importacao && (
-        <ModalImportacao
-          aberto
-          nomeArquivo={importacao.nomeArquivo}
-          linhas={importacao.linhas}
-          avisos={importacao.avisos}
-          prontuariosAtivos={prontuariosAtivos}
-          aoFechar={() => setImportacao(null)}
-          aoConfirmar={admitir}
-        />
+      {admitindo && (
+        <ModalImportacao prontuariosAtivos={prontuariosAtivos} aoFechar={() => setAdmitindo(false)} aoConfirmar={admitir} />
       )}
     </div>
   );

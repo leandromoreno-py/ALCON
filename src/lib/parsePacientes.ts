@@ -5,28 +5,38 @@ export type ResultadoParse = {
   avisos: string[];
 };
 
+type Ordem = "leito-pront-nome" | "leito-nome-pront";
+
 /**
- * Lê o conteúdo de um .txt com 3 colunas: Leito, Prontuário, Nome.
- * Aceita separação por TAB, ";", "|" ou ",". Se não houver separador,
- * usa espaços: 1º termo = leito, 2º = prontuário, o resto = nome.
- * Ignora linhas vazias e uma linha de cabeçalho (ex.: "Leito  Prontuário  Nome").
+ * Interpreta a lista colada ou enviada em .txt com 3 colunas: Leito, Nome e Prontuário,
+ * em qualquer uma das duas ordens (Leito/Nome/Prontuário ou Leito/Prontuário/Nome).
+ * - Separação por TAB (padrão ao copiar de planilhas/sistemas), ";", "|", "," ou espaços.
+ * - A ordem vem do cabeçalho, quando houver; senão, a coluna só com números é o prontuário.
+ * - Ignora linhas vazias e limpa sobras como ")" no prontuário.
  */
 export function parsePacientes(texto: string): ResultadoParse {
   const avisos: string[] = [];
   const porProntuario = new Map<string, LinhaPaciente>();
+  let ordemCabecalho: Ordem | null = null;
 
-  const linhas = texto.replace(/^﻿/, "").split(/\r?\n/);
+  const linhas = texto.replace(/^\uFEFF/, "").split(/\r?\n/);
 
   linhas.forEach((bruta, i) => {
     const linha = bruta.trim();
     if (!linha) return;
     const n = i + 1;
 
-    if (/leito/i.test(linha) && /pront/i.test(linha)) return; // cabeçalho
+    // Cabeçalho: define a ordem das colunas
+    if (/leito/i.test(linha) && (/pront/i.test(linha) || /nome/i.test(linha))) {
+      const pPront = linha.search(/pront/i);
+      const pNome = linha.search(/nome/i);
+      if (pPront >= 0 && pNome >= 0) ordemCabecalho = pNome < pPront ? "leito-nome-pront" : "leito-pront-nome";
+      return;
+    }
 
-    const partes = dividir(linha);
+    const partes = dividir(linha, ordemCabecalho);
     if (!partes) {
-      avisos.push(`Linha ${n} ignorada (esperado: Leito, Prontuário, Nome): "${linha}"`);
+      avisos.push(`Linha ${n} ignorada (esperado: Leito, Nome, Prontuário): "${linha}"`);
       return;
     }
     const [leito, prontuario, nome] = partes;
@@ -37,24 +47,55 @@ export function parsePacientes(texto: string): ResultadoParse {
     if (porProntuario.has(prontuario)) {
       avisos.push(`Prontuário ${prontuario} repetido; vale a linha ${n}.`);
     }
-    porProntuario.set(prontuario, { leito, prontuario, nome });
+    porProntuario.set(prontuario, { leito, prontuario, nome: nome.toUpperCase() });
   });
 
   return { pacientes: [...porProntuario.values()], avisos };
 }
 
-function dividir(linha: string): [string, string, string] | null {
-  for (const sep of ["\t", ";", "|", ","]) {
-    if (linha.includes(sep)) {
-      const p = linha.split(sep).map(limpar);
-      if (p.length < 3) return null;
-      // Se o nome tiver o separador no meio, junta o restante.
-      return [p[0], p[1], limpar(p.slice(2).join(" "))];
+/** Prontuário: só números (com / . - opcionais), ex.: 16111001 ou 1234567/8 */
+const pareceProntuario = (s: string) => /^\d[\d./-]*$/.test(limparProntuario(s)) && /\d{3,}/.test(s);
+
+function limparProntuario(s: string) {
+  return s.replace(/[^0-9A-Za-z./-]/g, "").replace(/[./-]+$/, "");
+}
+
+/** Devolve [leito, prontuário, nome]. */
+function dividir(linha: string, ordem: Ordem | null): [string, string, string] | null {
+  let leito: string, a: string, b: string;
+
+  const sep = ["\t", ";", "|", ","].find((x) => linha.includes(x));
+  if (sep) {
+    const p = linha.split(sep).map(limpar).filter((x, i) => i === 0 || x !== "");
+    if (p.length < 3) return null;
+    leito = p[0];
+    // Junta colunas extras no nome, mantendo o prontuário isolado
+    if (pareceProntuario(p[p.length - 1]) && !pareceProntuario(p[1])) {
+      a = p.slice(1, -1).join(" ");
+      b = p[p.length - 1];
+      return [leito, limparProntuario(b), limpar(a)];
     }
+    a = p[1];
+    b = p.slice(2).join(" ");
+  } else {
+    const t = linha.split(/\s+/);
+    if (t.length < 3) return null;
+    leito = t[0];
+    if (pareceProntuario(t[t.length - 1]) && !pareceProntuario(t[1])) {
+      return [leito, limparProntuario(t[t.length - 1]), limpar(t.slice(1, -1).join(" "))];
+    }
+    a = t[1];
+    b = t.slice(2).join(" ");
   }
-  const tokens = linha.split(/\s+/);
-  if (tokens.length < 3) return null;
-  return [tokens[0], tokens[1], limpar(tokens.slice(2).join(" "))];
+
+  // a = 2ª coluna, b = 3ª coluna
+  const aEhPront = pareceProntuario(a);
+  const bEhPront = pareceProntuario(b);
+  if (aEhPront && !bEhPront) return [leito, limparProntuario(a), limpar(b)];
+  if (bEhPront && !aEhPront) return [leito, limparProntuario(b), limpar(a)];
+  return ordem === "leito-nome-pront"
+    ? [leito, limparProntuario(b), limpar(a)]
+    : [leito, limparProntuario(a), limpar(b)];
 }
 
 function limpar(s: string) {
