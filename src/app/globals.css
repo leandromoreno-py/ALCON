@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-roxo-950: #1e0a2e;
+  --color-roxo-900: #2a0f3f;
+  --color-roxo-800: #3b1657;
+  --color-roxo-700: #52207a;
+  --color-roxo-600: #6b2fa0;
+  --color-roxo-100: #efe7f7;
+  --color-roxo-50: #f7f3fb;
+}
+
+body {
+  background: #f7f5fa;
+  color: #1f1530;
+  font-family: var(--font-sans);
+}
+
+/* ================= Documentos impressos ================= */
+/* Folha carta em paisagem com duas vias (5,5 × 8,5 pol.), como no modelo oficial */
+.doc-folha {
+  width: 11in;
+  height: 8.5in;
+  display: flex;
+  background: #fff;
+  color: #000;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 11pt;
+  line-height: 1.3;
+}
+.doc-via {
+  width: 5.5in;
+  height: 8.5in;
+  padding: 0.45in 0.5in 0.4in;
+  overflow: hidden;
+}
+.doc { height: 100%; display: flex; flex-direction: column; }
+.doc-cab { text-align: center; font-family: Calibri, Carlito, Arial, sans-serif; }
+.doc-logos { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 6px; }
+.doc-hosp { font-weight: 700; font-size: 9.5pt; }
+.doc-end { font-style: italic; font-size: 7pt; }
+.doc-titulo { text-align: center; font-weight: 700; font-size: 10pt; margin: 16px 0 10px; font-family: Calibri, Carlito, Arial, sans-serif; }
+.doc-corpo { flex: 1; outline: none; border-radius: 4px; }
+.doc-corpo:focus, .doc-orient:focus, .humi:focus { box-shadow: 0 0 0 2px #c4b5fd; }
+.doc-nome { margin-bottom: 14px; }
+.doc-viaHead { text-align: center; margin: 4px 0 12px; }
+.doc-itens { list-style: none; padding: 0; }
+.doc-itens li { margin-bottom: 10px; }
+.doc-itemLinha { display: flex; align-items: baseline; gap: 6px; }
+.doc-itemLinha > span:first-child { flex-shrink: 0; max-width: 70%; }
+.doc-traco { flex: 1; border-bottom: 1px solid #000; transform: translateY(-3px); min-width: 20px; }
+.doc-poso { white-space: pre-line; }
+.doc-p { margin-bottom: 6px; white-space: pre-line; }
+.doc-grande { font-size: 13pt; line-height: 1.35; }
+.doc-lista { list-style: "- "; padding-left: 28px; margin: 6px 0 8px; }
+.doc-espaco { height: 18px; }
+.doc-rod { text-align: center; font-style: italic; font-size: 7.5pt; font-family: Calibri, Carlito, Arial, sans-serif; }
+.doc-fecho { text-align: left; font-style: normal; font-size: 11pt; margin-bottom: 24px; }
+.doc-assin { width: 2.3in; margin: 0 auto 2px; border-top: 1px dashed #555; }
+.humi { position: relative; width: 3.66in; height: 3.47in; border: 1pt solid #000; font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; font-size: 12pt; font-weight: 700; color: #000; outline: none; }
+.humi-t { position: absolute; line-height: 1.2; white-space: nowrap; }
+.humi-linha { left: 0.07in; right: 0.12in; overflow: hidden; }
+.humi-img { position: absolute; max-width: none; }
+.doc-tituloTabela { text-align: center; font-weight: 700; color: #c00000; font-size: 10pt; margin-bottom: 8px; }
+.doc-tabela { width: 100%; border-collapse: collapse; font-size: 8pt; }
+.doc-tabela th, .doc-tabela td { border: 1px solid #000; padding: 2px 4px; height: 0.26in; text-align: center; }
+.doc-tabela th { font-weight: 700; height: auto; }
+.doc-orient { font-family: "Times New Roman", serif; font-size: 7.5pt; line-height: 1.25; margin: 8px 0; outline: none; flex: 1; }
+.doc-orient p { margin-bottom: 2px; }
+
+/* Pré-visualização na tela */
+.doc-preview .doc-folha { box-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 8px 24px rgb(40 10 60 / 0.08); margin: 0 auto 24px; }
+.doc-preview .doc-via + .doc-via { border-left: 1px dashed #ddd; }
+
+/* Área exclusiva da impressão */
+#area-impressao { display: none; }
+
+@page { size: letter landscape; margin: 0; }
+
+@media print {
+  body > *:not(#area-impressao) { display: none !important; }
+  #area-impressao { display: block; }
+  #area-impressao .doc-folha { break-after: page; }
+  #area-impressao .doc-folha:last-child { break-after: auto; }
+  body { background: #fff; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* Campos de formulário */
+.inp {
+  width: 100%;
+  border: 1px solid #dcd6e4;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 14px;
+  background: #fff;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+.inp:focus { border-color: #6b2fa0; box-shadow: 0 0 0 3px #efe7f7; }

@@ -1,0 +1,265 @@
+/* eslint-disable @next/next/no-img-element */
+import { Fragment } from "react";
+import { INSTITUICAO } from "@/lib/alta/instituicao";
+import type { Bloco, Documento } from "@/lib/alta/regras";
+
+type Dados = { nome: string; prontuario: string; data: string };
+
+/** Agrupa os documentos de 2 em 2: cada folha paisagem leva duas vias lado a lado. */
+export function Folhas({ docs, dados, editavel }: { docs: Documento[]; dados: Dados; editavel?: boolean }) {
+  const pares: Documento[][] = [];
+  for (let i = 0; i < docs.length; i += 2) pares.push(docs.slice(i, i + 2));
+  return (
+    <>
+      {pares.map((par, i) => (
+        <section key={i} className="doc-folha">
+          {par.map((d) => (
+            <div key={d.id} className="doc-via">
+              <DocumentoView doc={d} dados={dados} editavel={editavel} />
+            </div>
+          ))}
+          {par.length === 1 && <div className="doc-via" />}
+        </section>
+      ))}
+    </>
+  );
+}
+
+function Cabecalho() {
+  return (
+    <header className="doc-cab">
+      <div className="doc-logos">
+        {INSTITUICAO.logos.map((l) => (
+          <img key={l.src} src={l.src} alt={l.alt} style={{ height: l.altura }} />
+        ))}
+      </div>
+      <p className="doc-hosp">{INSTITUICAO.nome}</p>
+      <p className="doc-end">{INSTITUICAO.endereco}</p>
+    </header>
+  );
+}
+
+function Rodape({ data, fecho }: { data: string; fecho?: string }) {
+  return (
+    <footer className="doc-rod">
+      {fecho && <p className="doc-fecho">{fecho}</p>}
+      <div className="doc-assin" />
+      <p>
+        {INSTITUICAO.cidade} – {data}
+      </p>
+    </footer>
+  );
+}
+
+/** Texto com trechos **em negrito**. */
+function Rico({ texto }: { texto: string }) {
+  return (
+    <>
+      {texto.split(/(\*\*[^*]+\*\*)/g).map((parte, i) =>
+        parte.startsWith("**") ? <strong key={i}>{parte.slice(2, -2)}</strong> : <Fragment key={i}>{parte}</Fragment>
+      )}
+    </>
+  );
+}
+
+function BlocoView({ b }: { b: Bloco }) {
+  switch (b.t) {
+    case "espaco":
+      return <div className="doc-espaco" />;
+    case "via":
+      return (
+        <p className="doc-viaHead">
+          # <u>{b.texto}</u>:
+        </p>
+      );
+    case "lista":
+      return (
+        <ul className="doc-lista">
+          {b.itens.map((x, i) => (
+            <li key={i}>{x}</li>
+          ))}
+        </ul>
+      );
+    case "itens":
+      return (
+        <ol className="doc-itens">
+          {b.itens.map((it, i) => (
+            <li key={i}>
+              <div className="doc-itemLinha">
+                <span>
+                  {i + 1} - {it.nome}
+                </span>
+                <span className="doc-traco" />
+                <span>{it.quantidade}</span>
+              </div>
+              <p className="doc-poso">{it.posologia}</p>
+            </li>
+          ))}
+        </ol>
+      );
+    case "p": {
+      const cls = [
+        "doc-p",
+        b.negrito && "font-bold",
+        b.italico && "italic",
+        b.centro && "text-center",
+        b.justificado && "text-justify",
+        b.grande && "doc-grande",
+        b.sublinhado && "underline",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      return (
+        <p className={cls}>
+          <Rico texto={b.texto} />
+        </p>
+      );
+    }
+  }
+}
+
+function DocumentoView({ doc, dados, editavel }: { doc: Documento; dados: Dados; editavel?: boolean }) {
+  const editar = editavel ? { contentEditable: true, suppressContentEditableWarning: true, spellCheck: false } : {};
+  const nome = dados.nome.toUpperCase();
+
+  if (doc.kind === "folha") {
+    return (
+      <div className="doc">
+        <Cabecalho />
+        {doc.titulo && <h2 className="doc-titulo">{doc.titulo}</h2>}
+        <div className="doc-corpo" {...editar}>
+          {doc.mostrarNome && <p className="doc-nome">NOME: {nome}</p>}
+          {doc.blocos.map((b, i) => (
+            <BlocoView key={i} b={b} />
+          ))}
+        </div>
+        <Rodape data={dados.data} fecho={doc.fecho} />
+      </div>
+    );
+  }
+
+  if (doc.kind === "canhoto") {
+    // Réplica fiel do canhoto "MARCAÇÃO NO PUERPÉRIO HUMI" do modelo oficial (.docx):
+    // caixa de 3,66 pol., Calibri 12 pt negrito, Paciente e Prontuário em branco para preencher à mão.
+    return (
+      <div className="doc">
+        <div className="humi" {...editar}>
+          <span className="humi-t" style={{ left: "0.07in", top: "0.3in" }}>PUERPÉRIO</span>
+          <img src="/instituicao/ufma-hospital.png" alt="UFMA · Hospital Universitário" className="humi-img" style={{ left: "1.09in", top: "0.07in", width: "1.08in", height: "0.52in" }} />
+          <span className="humi-t" style={{ left: "2.18in", top: "0.05in", lineHeight: "0.255in" }}>
+            MARCAÇÃO NO
+            <br />
+            HUMI
+          </span>
+          <img src="/instituicao/ebserh.png" alt="EBSERH" className="humi-img" style={{ left: "1.1in", top: "0.87in", width: "1.04in", height: "0.29in" }} />
+          <span className="humi-t humi-linha" style={{ top: "1.24in" }}>Paciente:{"_".repeat(80)}</span>
+          <span className="humi-t humi-linha" style={{ top: "1.6in", right: "0.18in" }}>{"_".repeat(90)}</span>
+          <span className="humi-t" style={{ left: "0.07in", top: "1.98in" }}>Prontuário: __________________</span>
+          <span className="humi-t" style={{ left: "0.07in", top: "2.33in", whiteSpace: "pre" }}>Data da Alta:   {dados.data}</span>
+          <span className="humi-t" style={{ left: 0, right: 0, top: "3.0in", textAlign: "center" }}>___________________________</span>
+          <span className="humi-t" style={{ left: 0, right: 0, top: "3.25in", textAlign: "center", fontSize: "10pt" }}>
+            Médico assinatura e carimbo
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (doc.kind === "mrpa") {
+    return (
+      <div className="doc">
+        <h2 className="doc-tituloTabela">AFERIÇÃO DA PRESSÃO ARTERIAL – {nome}</h2>
+        <table className="doc-tabela">
+          <thead>
+            <tr>
+              <th>DIA E HORA</th>
+              <th>MANHÃ</th>
+              <th>TARDE</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from({ length: 15 }, (_, i) => (
+              <tr key={i}>
+                <td />
+                <td />
+                <td />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="doc-orient" {...editar}>
+          <p>
+            <b>
+              <u>Orientações para aferição da pressão arterial:</u>
+            </b>
+          </p>
+          <p>
+            <b>Realizar, preferencialmente, 3 aferições no período da manhã e 3 à tarde durante 5 dias.</b>
+          </p>
+          <p>
+            Efetuar as medidas antes da tomada dos medicamentos anti-hipertensivos e antes do desjejum e do jantar, ou
+            após duas horas.
+          </p>
+          <p>Manguito colocado no braço ao nível do coração e sem garroteamento por roupas apertadas.</p>
+          <p>
+            Pelo menos 5 minutos de repouso, sem estar de bexiga cheia, 30 minutos sem fumar, sem ingerir cafeína ou
+            bebida alcoólica e sem ter praticado exercícios físicos.
+          </p>
+          <p>
+            Posição sentada, em sala confortável, costas apoiadas e braço colocado sobre uma mesa com a palma da mão
+            voltada para cima e sem movimentação durante as medidas. Permanecer imóvel, relaxado, pernas descruzadas,
+            não falar e realizar as medidas com intervalos de 1 minuto.
+          </p>
+          <p>
+            <b>
+              <i>
+                <u>PROCURAR EMERGÊNCIA SE PA &gt; 180/120 mmHg</u>
+              </i>
+            </b>
+          </p>
+        </div>
+        <Rodape data={dados.data} />
+      </div>
+    );
+  }
+
+  // glicemia
+  return (
+    <div className="doc">
+      <h2 className="doc-tituloTabela">MAPA PARA CONTROLE DA GLICEMIA – {nome}</h2>
+      <table className="doc-tabela">
+        <thead>
+          <tr>
+            <th>DATA</th>
+            <th>
+              Manhã
+              <br />
+              <small>(em jejum)</small>
+            </th>
+            <th>
+              Tarde
+              <br />
+              <small>(2h após almoço)</small>
+            </th>
+            <th>
+              Noite
+              <br />
+              <small>(antes de dormir)</small>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: 20 }, (_, i) => (
+            <tr key={i}>
+              <td />
+              <td />
+              <td />
+              <td />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Rodape data={dados.data} />
+    </div>
+  );
+}

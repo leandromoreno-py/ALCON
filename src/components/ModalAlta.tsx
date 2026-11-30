@@ -1,0 +1,493 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import Modal from "./Modal";
+import { Folhas } from "./documentos/Documentos";
+import {
+  analgesico,
+  ferroPorHb,
+  formInicial,
+  gerarDocumentos,
+  hoje,
+  ibuprofeno,
+  isoParaBr,
+  normalizarData,
+  novoUid,
+  trocarItem,
+} from "@/lib/alta/regras";
+import {
+  ROTULOS,
+  type Condicao,
+  type FaixaHb,
+  type FormAlta,
+  type ItemReceita,
+  type Planejamento,
+  type Puerperio,
+  type TipoInternacao,
+  type Via,
+} from "@/lib/alta/tipos";
+import type { Paciente } from "@/lib/types";
+
+type Props = {
+  paciente: Paciente;
+  aoFechar: () => void;
+  aoSalvar: (p: Paciente, form: FormAlta) => Promise<void>;
+  aoDarAlta: (p: Paciente) => Promise<void>;
+};
+
+export default function ModalAlta({ paciente, aoFechar, aoSalvar, aoDarAlta }: Props) {
+  const [form, setForm] = useState<FormAlta>(() => {
+    const base = formInicial({
+      nome: paciente.nome,
+      prontuario: paciente.prontuario,
+      dataInternacao: isoParaBr(paciente.data_internacao),
+    });
+    return paciente.alta_dados ? { ...base, ...paciente.alta_dados, nome: paciente.nome, prontuario: paciente.prontuario } : base;
+  });
+  const [etapa, setEtapa] = useState<"form" | "preview">("form");
+  const [confirmandoAlta, setConfirmandoAlta] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+
+  const docs = useMemo(() => gerarDocumentos(form), [form]);
+  const dataEmissao = hoje();
+  const folhas = Math.ceil(docs.length / 2);
+
+  const set = <K extends keyof FormAlta>(k: K, v: FormAlta[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const alternar = <T,>(lista: T[], v: T) => (lista.includes(v) ? lista.filter((x) => x !== v) : [...lista, v]);
+  const temIbuprofeno = form.receita.some((i) => i.tag === "ibuprofeno");
+
+  async function imprimir() {
+    const origem = previewRef.current;
+    if (!origem) return;
+    let area = document.getElementById("area-impressao");
+    if (!area) {
+      area = document.createElement("div");
+      area.id = "area-impressao";
+      document.body.appendChild(area);
+    }
+    area.innerHTML = origem.innerHTML; // leva junto as edições feitas na pré-visualização
+    area.querySelectorAll("[contenteditable]").forEach((el) => el.removeAttribute("contenteditable"));
+    window.print();
+    try {
+      await aoSalvar(paciente, form);
+    } catch {
+      setAviso("Documentos impressos, mas não foi possível salvar o rascunho no banco.");
+    }
+  }
+
+  const titulo = (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <span className="rounded-md bg-roxo-100 px-2 py-0.5 text-sm font-bold text-roxo-800">Leito {paciente.leito}</span>
+      <h2 className="text-lg font-bold uppercase text-roxo-950">{paciente.nome}</h2>
+      <span className="text-sm text-slate-500">
+        Pront. <span className="font-mono">{paciente.prontuario}</span>
+      </span>
+      <div className="ml-auto flex overflow-hidden rounded-lg border border-slate-200 text-sm">
+        <button
+          onClick={() => setEtapa("form")}
+          className={`px-3 py-1.5 ${etapa === "form" ? "bg-roxo-900 text-white" : "text-slate-600 hover:bg-slate-50"}`}
+        >
+          1 · Dados da alta
+        </button>
+        <button
+          onClick={() => setEtapa("preview")}
+          disabled={docs.length === 0}
+          className={`px-3 py-1.5 ${etapa === "preview" ? "bg-roxo-900 text-white" : "text-slate-600 hover:bg-slate-50"} disabled:opacity-40`}
+        >
+          2 · Documentos ({docs.length})
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <Modal aberto aoFechar={aoFechar} titulo={titulo} largura="max-w-[1200px]" altura="h-[92vh]" semPadding>
+      {etapa === "form" ? (
+        <div className="grid h-full lg:grid-cols-[1fr_320px]">
+          {/* ===== Formulário ===== */}
+          <div className="space-y-5 overflow-y-auto px-6 py-5">
+            <Secao titulo="Dados da paciente">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Campo rotulo="Nome completo">
+                  <input className="inp uppercase" value={form.nome} onChange={(e) => set("nome", e.target.value)} />
+                </Campo>
+                <Campo rotulo="Prontuário">
+                  <input className="inp font-mono" value={form.prontuario} onChange={(e) => set("prontuario", e.target.value)} />
+                </Campo>
+                <Campo rotulo="Data da internação">
+                  <input
+                    className="inp"
+                    placeholder="dd/mm/aaaa"
+                    inputMode="numeric"
+                    value={form.dataInternacao}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setForm((f) => ({ ...f, dataInternacao: v, dataParto: f.dataParto === f.dataInternacao ? v : f.dataParto }));
+                    }}
+                    onBlur={(e) => {
+                      const v = normalizarData(e.target.value);
+                      setForm((f) => ({ ...f, dataInternacao: v, dataParto: f.dataParto ? normalizarData(f.dataParto) : v }));
+                    }}
+                  />
+                </Campo>
+                <Campo rotulo="Data da alta / emissão">
+                  <input className="inp bg-slate-50 text-slate-500" value={`${dataEmissao} (hoje)`} readOnly />
+                </Campo>
+              </div>
+            </Secao>
+
+            <Secao titulo="Tipo de internação" dica="escolha uma">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(Object.keys(ROTULOS.tipo) as TipoInternacao[]).map((t) => (
+                  <Opcao
+                    key={t}
+                    tipo="radio"
+                    marcado={form.tipo === t}
+                    aoClicar={() => set("tipo", form.tipo === t ? null : t)}
+                    rotulo={ROTULOS.tipo[t]}
+                    detalhe={
+                      t === "parto_normal" || t === "parto_cesareo"
+                        ? "Retirada de pontos + licença 120 dias"
+                        : "Histopatológico + atestado 14 dias"
+                    }
+                  />
+                ))}
+              </div>
+              {form.tipo && (
+                <div className="mt-3 max-w-xs">
+                  <Campo rotulo={form.tipo.startsWith("parto") ? "Data do parto (início da licença)" : "Data do procedimento (início do atestado)"}>
+                    <input
+                      className="inp"
+                      placeholder="dd/mm/aaaa"
+                      value={form.dataParto}
+                      onChange={(e) => set("dataParto", e.target.value)}
+                      onBlur={(e) => set("dataParto", normalizarData(e.target.value))}
+                    />
+                  </Campo>
+                </div>
+              )}
+            </Secao>
+
+            <Secao titulo="Condições" dica="marque todas que se aplicam">
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {(Object.keys(ROTULOS.condicao) as Condicao[]).map((c) => (
+                  <Opcao
+                    key={c}
+                    tipo="check"
+                    marcado={form.condicoes.includes(c)}
+                    aoClicar={() => set("condicoes", alternar(form.condicoes, c))}
+                    rotulo={ROTULOS.condicao[c]}
+                    detalhe={ROTULOS.condicaoGera[c]}
+                  />
+                ))}
+              </div>
+            </Secao>
+
+            <Secao titulo="Receituário">
+              <div className="mb-4 grid gap-4 md:grid-cols-[1fr_auto]">
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Hemoglobina</p>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {(Object.keys(ROTULOS.hb) as FaixaHb[]).map((h) => (
+                      <Opcao
+                        key={h}
+                        tipo="radio"
+                        marcado={form.hb === h}
+                        aoClicar={() =>
+                          setForm((f) => ({ ...f, hb: h, receita: trocarItem(f.receita, ferroPorHb(h)) }))
+                        }
+                        rotulo={ROTULOS.hb[h]}
+                        detalhe={ROTULOS.hbGera[h]}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Alergia à dipirona?</p>
+                  <div className="flex gap-2">
+                    {[false, true].map((sim) => (
+                      <Opcao
+                        key={String(sim)}
+                        tipo="radio"
+                        marcado={form.alergiaDipirona === sim}
+                        aoClicar={() =>
+                          setForm((f) => ({ ...f, alergiaDipirona: sim, receita: trocarItem(f.receita, analgesico(sim)) }))
+                        }
+                        rotulo={sim ? "Sim" : "Não"}
+                        detalhe={sim ? "Paracetamol" : "Dipirona"}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <label className="mb-3 flex w-fit cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  className="accent-roxo-700"
+                  checked={temIbuprofeno}
+                  onChange={() =>
+                    set(
+                      "receita",
+                      temIbuprofeno ? form.receita.filter((i) => i.tag !== "ibuprofeno") : [...form.receita, ibuprofeno()]
+                    )
+                  }
+                />
+                Incluir ibuprofeno (AINE)
+              </label>
+
+              <EditorItens itens={form.receita} aoMudar={(v) => set("receita", v)} />
+
+              <details className="mt-4 rounded-lg border border-slate-200 bg-slate-50/60 px-4 py-3" open={form.folhaParte.itens.length > 0}>
+                <summary className="cursor-pointer text-sm font-semibold text-roxo-800">
+                  Medicamentos em folha à parte {form.folhaParte.itens.length > 0 && `(${form.folhaParte.itens.length})`}
+                </summary>
+                <div className="mt-3">
+                  <Campo rotulo="Via">
+                    <select
+                      className="inp w-56"
+                      value={form.folhaParte.via}
+                      onChange={(e) => set("folhaParte", { ...form.folhaParte, via: e.target.value as Via })}
+                    >
+                      {(["USO ORAL", "USO INJETÁVEL", "USO INTRAMUSCULAR", "USO TÓPICO", "USO VAGINAL"] as Via[]).map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                  </Campo>
+                  <div className="mt-3">
+                    <EditorItens itens={form.folhaParte.itens} aoMudar={(v) => set("folhaParte", { ...form.folhaParte, itens: v })} />
+                  </div>
+                </div>
+              </details>
+
+              <details className="mt-3 rounded-lg border border-slate-200 bg-slate-50/60 px-4 py-3" open={!!form.receituarioLivre}>
+                <summary className="cursor-pointer text-sm font-semibold text-roxo-800">Receituário livre (texto editável)</summary>
+                <textarea
+                  className="inp mt-3 min-h-32 font-[Arial]"
+                  placeholder="Digite qualquer prescrição, solicitação ou orientação. Sai em uma folha própria com cabeçalho, nome e data."
+                  value={form.receituarioLivre}
+                  onChange={(e) => set("receituarioLivre", e.target.value)}
+                />
+              </details>
+            </Secao>
+
+            <Secao titulo="Planejamento familiar" dica="cada opção gera seu receituário">
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {(Object.keys(ROTULOS.planejamento) as Planejamento[]).map((p) => (
+                  <Opcao
+                    key={p}
+                    tipo="check"
+                    marcado={form.planejamento.includes(p)}
+                    aoClicar={() => set("planejamento", alternar(form.planejamento, p))}
+                    rotulo={ROTULOS.planejamento[p]}
+                  />
+                ))}
+              </div>
+            </Secao>
+
+            <Secao titulo="Acompanhamento do puerpério">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(Object.keys(ROTULOS.puerperio) as Puerperio[]).map((p) => (
+                  <Opcao
+                    key={p}
+                    tipo="radio"
+                    marcado={form.puerperio === p}
+                    aoClicar={() => set("puerperio", form.puerperio === p ? null : p)}
+                    rotulo={ROTULOS.puerperio[p]}
+                    detalhe={p === "ubs" ? "Encaminhamento à UBS" : "Canhoto de marcação + encaminhamento ao PNE"}
+                  />
+                ))}
+              </div>
+            </Secao>
+          </div>
+
+          {/* ===== Resumo lateral ===== */}
+          <aside className="flex flex-col border-t border-slate-200 bg-roxo-50 lg:border-t-0 lg:border-l">
+            <div className="flex-1 overflow-y-auto px-5 py-5">
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-roxo-700">Serão gerados</p>
+              <p className="mb-4 text-sm text-slate-600">
+                <b className="text-roxo-950">{docs.length}</b> documento(s) em <b className="text-roxo-950">{folhas}</b> folha(s)
+              </p>
+              <ol className="space-y-1.5">
+                {docs.map((d, i) => (
+                  <li key={d.id} className="flex items-center gap-2 rounded-md bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-roxo-100">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-roxo-100 text-[10px] font-bold text-roxo-800">
+                      {i + 1}
+                    </span>
+                    {d.rotulo}
+                  </li>
+                ))}
+              </ol>
+              {!form.tipo && (
+                <p className="mt-4 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  Selecione o tipo de internação para gerar atestado e encaminhamentos.
+                </p>
+              )}
+            </div>
+            <div className="space-y-2 border-t border-roxo-100 p-4">
+              <button
+                disabled={docs.length === 0}
+                onClick={() => setEtapa("preview")}
+                className="w-full rounded-lg bg-roxo-900 py-2.5 font-semibold text-white shadow hover:bg-roxo-800 disabled:opacity-50"
+              >
+                Pré-visualizar e imprimir →
+              </button>
+              {confirmandoAlta ? (
+                <div className="flex gap-2">
+                  <button onClick={() => setConfirmandoAlta(false)} className="flex-1 rounded-lg py-2 text-sm text-slate-600 hover:bg-white">
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={async () => {
+                      await aoDarAlta(paciente);
+                      aoFechar();
+                    }}
+                    className="flex-1 rounded-lg bg-red-600 py-2 text-sm font-semibold text-white hover:bg-red-700"
+                  >
+                    Confirmar saída
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setConfirmandoAlta(true)}
+                  className="w-full rounded-lg py-2 text-sm text-red-700 hover:bg-red-50"
+                >
+                  Retirar da lista (alta concluída)
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>
+      ) : (
+        <div className="flex h-full flex-col">
+          <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-6 py-3">
+            <button onClick={() => setEtapa("form")} className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100">
+              ← Voltar ao formulário
+            </button>
+            <p className="text-sm text-slate-500">
+              ✎ Clique em qualquer texto da folha para ajustar antes de imprimir.
+            </p>
+            {aviso && <p className="text-sm text-red-700">{aviso}</p>}
+            <button
+              onClick={imprimir}
+              className="ml-auto rounded-lg bg-roxo-900 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-roxo-800"
+            >
+              🖨 Imprimir / salvar PDF
+            </button>
+          </div>
+          <div className="flex-1 overflow-auto bg-slate-200/70 p-6">
+            <div ref={previewRef} className="doc-preview" style={{ zoom: 0.8 }}>
+              <Folhas docs={docs} dados={{ nome: form.nome, prontuario: form.prontuario, data: dataEmissao }} editavel />
+            </div>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/* ---------------- peças do formulário ---------------- */
+
+function Secao({ titulo, dica, children }: { titulo: string; dica?: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(30,10,46,0.04)]">
+      <h3 className="mb-3 flex items-baseline gap-2 text-sm font-bold uppercase tracking-wide text-roxo-900">
+        {titulo}
+        {dica && <span className="text-xs font-normal normal-case tracking-normal text-slate-400">— {dica}</span>}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function Campo({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-medium text-slate-500">{rotulo}</span>
+      {children}
+    </label>
+  );
+}
+
+function Opcao({
+  tipo,
+  marcado,
+  aoClicar,
+  rotulo,
+  detalhe,
+}: {
+  tipo: "radio" | "check";
+  marcado: boolean;
+  aoClicar: () => void;
+  rotulo: string;
+  detalhe?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={aoClicar}
+      aria-pressed={marcado}
+      className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition ${
+        marcado ? "border-roxo-600 bg-roxo-50 ring-1 ring-roxo-600" : "border-slate-200 hover:border-roxo-600/50 hover:bg-slate-50"
+      }`}
+    >
+      <span
+        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border-2 ${
+          tipo === "radio" ? "rounded-full" : "rounded"
+        } ${marcado ? "border-roxo-700 bg-roxo-700" : "border-slate-300 bg-white"}`}
+      >
+        {marcado && (tipo === "radio" ? <span className="h-1.5 w-1.5 rounded-full bg-white" /> : <span className="text-[10px] leading-none text-white">✓</span>)}
+      </span>
+      <span className="min-w-0">
+        <span className={`block text-sm font-medium ${marcado ? "text-roxo-950" : "text-slate-700"}`}>{rotulo}</span>
+        {detalhe && <span className="block text-xs text-slate-500">{detalhe}</span>}
+      </span>
+    </button>
+  );
+}
+
+function EditorItens({ itens, aoMudar }: { itens: ItemReceita[]; aoMudar: (v: ItemReceita[]) => void }) {
+  const mudar = (uid: string, campo: "nome" | "quantidade" | "posologia", valor: string) =>
+    aoMudar(itens.map((i) => (i.uid === uid ? { ...i, [campo]: valor } : i)));
+  const mover = (idx: number, d: -1 | 1) => {
+    const j = idx + d;
+    if (j < 0 || j >= itens.length) return;
+    const c = [...itens];
+    [c[idx], c[j]] = [c[j], c[idx]];
+    aoMudar(c);
+  };
+
+  return (
+    <div className="space-y-2">
+      {itens.map((it, idx) => (
+        <div key={it.uid} className="group flex gap-2 rounded-lg border border-slate-200 bg-white p-2">
+          <span className="mt-2 w-5 shrink-0 text-center text-sm font-bold text-roxo-700">{idx + 1}</span>
+          <div className="grid flex-1 gap-1.5 sm:grid-cols-[1fr_120px]">
+            <input className="inp font-medium" placeholder="Medicamento e concentração" value={it.nome} onChange={(e) => mudar(it.uid, "nome", e.target.value)} />
+            <input className="inp" placeholder="Quantidade" value={it.quantidade} onChange={(e) => mudar(it.uid, "quantidade", e.target.value)} />
+            <textarea
+              rows={1}
+              className="inp resize-y text-slate-600 sm:col-span-2"
+              placeholder="Posologia"
+              value={it.posologia}
+              onChange={(e) => mudar(it.uid, "posologia", e.target.value)}
+            />
+          </div>
+          <div className="flex flex-col items-center gap-0.5 text-slate-400">
+            <button type="button" title="Subir" onClick={() => mover(idx, -1)} className="rounded px-1.5 hover:bg-slate-100 hover:text-slate-700">↑</button>
+            <button type="button" title="Descer" onClick={() => mover(idx, 1)} className="rounded px-1.5 hover:bg-slate-100 hover:text-slate-700">↓</button>
+            <button type="button" title="Remover" onClick={() => aoMudar(itens.filter((i) => i.uid !== it.uid))} className="rounded px-1.5 hover:bg-red-50 hover:text-red-600">✕</button>
+          </div>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => aoMudar([...itens, { uid: novoUid(), nome: "", quantidade: "", posologia: "" }])}
+        className="w-full rounded-lg border border-dashed border-roxo-600/40 py-2 text-sm font-medium text-roxo-700 hover:bg-roxo-50"
+      >
+        + Adicionar medicamento
+      </button>
+    </div>
+  );
+}

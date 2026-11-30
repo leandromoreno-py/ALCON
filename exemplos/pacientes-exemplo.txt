@@ -1,0 +1,6 @@
+Leito	Prontuário	Nome
+101	458721	Maria das Graças Souza
+102	458733	Ana Paula Ferreira Lima
+103	459010	Francisca Oliveira Santos
+104A	459122	Joana Darc Pereira
+201	460057	Luciana Alves Costa

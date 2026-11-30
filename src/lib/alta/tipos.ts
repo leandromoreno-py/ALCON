@@ -1,0 +1,85 @@
+export type TipoInternacao = "parto_normal" | "parto_cesareo" | "abortamento" | "amiu";
+export type Condicao = "alto_risco" | "has" | "dmg" | "dm2" | "sifilis";
+export type FaixaHb = "maior11" | "entre9e11" | "menor9";
+export type Planejamento =
+  | "diu"
+  | "implanon"
+  | "laqueadura_realizada"
+  | "laqueadura_interesse"
+  | "injetavel_trimestral"
+  | "injetavel_mensal"
+  | "desogestrel";
+export type Puerperio = "ubs" | "pne_humi";
+
+export type Via = "USO ORAL" | "USO INJETÁVEL" | "USO INTRAMUSCULAR" | "USO TÓPICO" | "USO VAGINAL";
+
+export type ItemReceita = {
+  uid: string;
+  /** Marca itens gerados pelas regras, para serem trocados quando a regra muda. */
+  tag?: "ferro" | "analgesico" | "dimeticona" | "ibuprofeno";
+  nome: string;
+  quantidade: string;
+  posologia: string;
+};
+
+export type FormAlta = {
+  nome: string;
+  prontuario: string;
+  dataInternacao: string; // dd/mm/aaaa
+  dataParto: string; // dd/mm/aaaa — início do atestado
+  tipo: TipoInternacao | null;
+  condicoes: Condicao[];
+  hb: FaixaHb;
+  alergiaDipirona: boolean;
+  receita: ItemReceita[];
+  folhaParte: { via: Via; itens: ItemReceita[] };
+  planejamento: Planejamento[];
+  puerperio: Puerperio | null;
+  receituarioLivre: string;
+};
+
+export const ROTULOS = {
+  tipo: {
+    parto_normal: "Parto normal",
+    parto_cesareo: "Parto cesáreo",
+    abortamento: "Abortamento",
+    amiu: "AMIU / Curetagem",
+  } satisfies Record<TipoInternacao, string>,
+  condicao: {
+    alto_risco: "Alto risco",
+    has: "HAS / síndrome hipertensiva",
+    dmg: "Diabetes gestacional",
+    dm2: "DM2",
+    sifilis: "Sífilis",
+  } satisfies Record<Condicao, string>,
+  condicaoGera: {
+    alto_risco: "Marcação no puerpério HUMI",
+    has: "MRPA",
+    dmg: "TOTG 75g",
+    dm2: "Mapa de glicemia",
+    sifilis: "Prescrição de penicilina",
+  } satisfies Record<Condicao, string>,
+  hb: {
+    maior11: "Hb > 11 g/dL",
+    entre9e11: "Hb 9–11 g/dL",
+    menor9: "Hb < 9 g/dL",
+  } satisfies Record<FaixaHb, string>,
+  hbGera: {
+    maior11: "Ferro profilático",
+    entre9e11: "Ferro terapêutico",
+    menor9: "Noripurum IV + ferro terapêutico",
+  } satisfies Record<FaixaHb, string>,
+  planejamento: {
+    diu: "DIU",
+    implanon: "Implanon",
+    laqueadura_realizada: "Laqueadura — já realizou",
+    laqueadura_interesse: "Laqueadura — tem interesse",
+    injetavel_trimestral: "Injetável trimestral",
+    injetavel_mensal: "Injetável mensal",
+    desogestrel: "Desogestrel / minipílula",
+  } satisfies Record<Planejamento, string>,
+  puerperio: {
+    ubs: "UBS de referência",
+    pne_humi: "Retorno PNE-HUMI",
+  } satisfies Record<Puerperio, string>,
+};
