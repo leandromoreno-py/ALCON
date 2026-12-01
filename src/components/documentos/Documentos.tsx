@@ -98,6 +98,12 @@ function Rodape({ data, fecho }: { data: string; fecho?: string }) {
   );
 }
 
+/** Nome longo no canhoto: reduz a fonte para caber numa linha só (12 pt até ~30 letras). */
+function tamanhoNome(nome: string) {
+  const n = nome.trim().length;
+  return n <= 30 ? "12pt" : `${Math.max(8, (12 * 30) / n).toFixed(1)}pt`;
+}
+
 function escapar(t: string) {
   return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -240,23 +246,29 @@ function DocumentoView({ doc, dados, editavel }: { doc: Documento; dados: Dados;
       <div className="doc">
         <div className="humi" {...editar}>
           <span className="humi-t" style={{ left: "0.07in", top: "0.3in" }}>PUERPÉRIO</span>
-          <img src={arquivo("/instituicao/ufma-hospital.png")} alt="UFMA · Hospital Universitário" className="humi-img" style={{ left: "1.09in", top: "0.07in", width: "1.08in", height: "0.52in" }} />
+          <img src={arquivo("/instituicao/ufma-hospital.png")} alt="UFMA · Hospital Universitário" className="humi-img" style={{ left: "1.09in", top: "0.13in", width: "1.1in", height: "0.53in" }} />
           <span className="humi-t" style={{ left: "2.18in", top: "0.05in", lineHeight: "0.255in" }}>
             MARCAÇÃO NO
             <br />
             HUMI
           </span>
           <img src={arquivo("/instituicao/ebserh.png")} alt="EBSERH" className="humi-img" style={{ left: "1.1in", top: "0.87in", width: "1.04in", height: "0.29in" }} />
-          {/* Paciente: nome sobre as duas linhas do modelo (quebra para a 2ª se for longo) */}
-          <span className="humi-paciente" style={{ top: "1.13in" }}>
-            Paciente: <span style={{ fontWeight: 400 }}>{nome}</span>
+          {/* Campos preenchidos sobre as linhas do modelo (posições medidas no .docx oficial) */}
+          <span className="humi-t" style={{ left: "0.07in", top: "1.24in" }}>Paciente:</span>
+          <span className="humi-linha-campo" style={{ left: "0.717in", width: "2.82in", top: "1.438in" }} />
+          <span className="humi-valor" style={{ left: "0.76in", width: "2.76in", top: "1.24in", fontSize: tamanhoNome(nome) }}>
+            {nome}
           </span>
-          <span className="humi-t" style={{ left: "0.07in", top: "1.98in" }}>
-            Prontuário: <span className="humi-valor">{dados.prontuario}</span>
+          <span className="humi-t" style={{ left: "0.07in", top: "1.68in" }}>Prontuário:</span>
+          <span className="humi-linha-campo" style={{ left: "0.903in", width: "2.654in", top: "1.881in" }} />
+          <span className="humi-valor" style={{ left: "0.95in", width: "2.58in", top: "1.68in" }}>
+            {dados.prontuario}
           </span>
-          <span className="humi-t" style={{ left: "0.07in", top: "2.33in", whiteSpace: "pre" }}>Data da Alta:   <span data-hoje="">{dados.data}</span></span>
-          <span className="humi-t" style={{ left: 0, right: 0, top: "3.0in", textAlign: "center" }}>___________________________</span>
-          <span className="humi-t" style={{ left: 0, right: 0, top: "3.25in", textAlign: "center", fontSize: "10pt" }}>
+          <span className="humi-t" style={{ left: "0.07in", top: "2.016in", whiteSpace: "pre" }}>
+            Data da Alta:   <span data-hoje="">{dados.data}</span>
+          </span>
+          <span className="humi-linha-campo" style={{ left: "0.713in", width: "2.237in", top: "2.908in" }} />
+          <span className="humi-t" style={{ left: 0, right: 0, top: "2.925in", textAlign: "center", fontSize: "10pt" }}>
             Médico assinatura e carimbo
           </span>
         </div>

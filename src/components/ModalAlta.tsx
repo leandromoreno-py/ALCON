@@ -583,7 +583,7 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
               {/* ===== Antibióticos: 2 vias ===== */}
               <ListaReceituarios
                 titulo="Antibióticos"
-                dica="cada receituário sai em 2 vias (farmácia e paciente)"
+                dica="cada receituário sai em 2 folhas idênticas"
                 rotulo="Antibiótico"
                 botao="+ Novo receituário de antibiótico"
                 lista={form.antibioticos}

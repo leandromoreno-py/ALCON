@@ -61,14 +61,12 @@ body {
 .doc-rod { text-align: center; font-style: italic; font-size: 8.5pt; font-family: Calibri, Carlito, Arial, sans-serif; }
 .doc-fecho { text-align: left; font-style: normal; font-size: 12.5pt; margin-bottom: 24px; }
 .doc-assin { width: 2.3in; margin: 0 auto 2px; border-top: 1px dashed #555; }
-.humi { position: relative; width: 3.66in; height: 3.47in; border: 1pt solid #000; font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; font-size: 12pt; font-weight: 700; color: #000; outline: none; }
+.humi { position: relative; width: 3.66in; height: 3.18in; border: 1.5pt solid #000; font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; font-size: 12pt; font-weight: 700; color: #000; outline: none; }
 .humi-t { position: absolute; line-height: 1.2; white-space: nowrap; }
 .humi-linha { left: 0.07in; right: 0.12in; overflow: hidden; }
 .humi-img { position: absolute; max-width: none; }
-.humi-paciente { position: absolute; left: 0.07in; right: 0.12in; line-height: 0.36in; white-space: normal;
-  background: repeating-linear-gradient(to bottom, transparent 0, transparent calc(0.36in - 1.2px), #000 calc(0.36in - 1.2px), #000 0.36in);
-  min-height: 0.72in; }
-.humi-valor { font-weight: 400; border-bottom: 1.2px solid #000; padding: 0 0.25in 1px 2px; }
+.humi-valor { position: absolute; font-weight: 400; white-space: nowrap; overflow: hidden; line-height: 1.2; }
+.humi-linha-campo { position: absolute; border-top: 1.2pt solid #000; height: 0; }
 .doc-tituloTabela { text-align: center; font-weight: 700; color: #c00000; font-size: 10pt; margin-bottom: 8px; }
 .doc-tabela { width: 100%; border-collapse: collapse; font-size: 8pt; }
 .doc-tabela th, .doc-tabela td { border: 1px solid #000; padding: 2px 4px; height: 0.26in; text-align: center; }

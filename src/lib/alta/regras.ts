@@ -309,18 +309,14 @@ export function gerarDocumentos(f: FormAlta): Documento[] {
     docs.push(receita(`folha-parte-${i}`, `Folha à parte · ${via}`, [{ t: "via", texto: via }, { t: "itens", itens: itens.map(limpa) }]));
   });
 
-  // 3b. Antibióticos: cada receituário sai em 2 vias (1ª retida na farmácia, 2ª da paciente)
+  // 3b. Antibióticos: cada receituário sai em 2 folhas idênticas
   f.antibioticos.forEach((fp, i) => {
     const itens = fp.itens.filter(preenchido);
     if (!itens.length) return;
     const via = (fp.via || "USO ORAL").toUpperCase();
-    (["1ª VIA – FARMÁCIA", "2ª VIA – PACIENTE"] as const).forEach((rotuloVia, v) =>
+    [1, 2].forEach((n) =>
       docs.push(
-        receita(`antibiotico-${i}-${v + 1}`, `Antibiótico · ${via} · ${v + 1}ª via`, [
-          { t: "p", texto: rotuloVia, negrito: true, centro: true },
-          { t: "via", texto: via },
-          { t: "itens", itens: itens.map(limpa) },
-        ])
+        receita(`antibiotico-${i}-${n}`, `Antibiótico · ${via} (${n}/2)`, [{ t: "via", texto: via }, { t: "itens", itens: itens.map(limpa) }])
       )
     );
   });
