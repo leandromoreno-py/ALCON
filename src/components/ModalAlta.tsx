@@ -30,6 +30,8 @@ import {
   VIAS,
 } from "@/lib/alta/tipos";
 import type { Paciente } from "@/lib/types";
+import { situacaoDe } from "@/lib/controle";
+import type { FolhaParte } from "@/lib/alta/tipos";
 
 type Props = {
   paciente: Paciente;
@@ -64,7 +66,27 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
     [paciente.nome, paciente.prontuario, paciente.data_internacao]
   );
   const [form, setForm] = useState<FormAlta>(base);
-  const [etapa, setEtapa] = useState<"form" | "preview">("form");
+  // Abre na Evolução se a paciente está internada; nos Dados da alta se está de alta
+  const [etapa, setEtapa] = useState<"evolucao" | "form" | "preview">(() =>
+    situacaoDe(paciente.controle) === "alta" ? "form" : "evolucao"
+  );
+  // Modo celular: resumo dos documentos recolhido e páginas menores (preferência guardada no aparelho)
+  const [celular, setCelular] = useState<boolean>(() => {
+    try {
+      const salvo = localStorage.getItem("alcon-celular");
+      if (salvo !== null) return salvo === "1";
+    } catch {}
+    return typeof window !== "undefined" && window.innerWidth < 1024;
+  });
+  const [resumoAberto, setResumoAberto] = useState(false);
+  function alternarCelular() {
+    setCelular((c) => {
+      try {
+        localStorage.setItem("alcon-celular", c ? "0" : "1");
+      } catch {}
+      return !c;
+    });
+  }
   const [confirmandoAlta, setConfirmandoAlta] = useState(false);
   const [confirmandoLimpar, setConfirmandoLimpar] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -161,7 +183,6 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
 
   const docs = useMemo(() => gerarDocumentos(form), [form]);
   const dataEmissao = hoje();
-  const folhas = Math.ceil(docs.length / 2);
 
   // HTML de cada folha: a versão editada (se ainda corresponde ao formulário) ou a gerada
   const itensPreview = useMemo(() => {
@@ -241,8 +262,10 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
     pendente.current = null;
     edicoesRef.current = {};
     setEdicoesAbertas({});
-    pularAutosave.current = true;
-    setForm(base);
+    // A evolução não faz parte da alta: é mantida (e salva de novo, se houver texto)
+    const evolucao = form.evolucao;
+    pularAutosave.current = !evolucao.trim();
+    setForm({ ...base, evolucao });
     setEtapa("form");
     setConfirmandoLimpar(false);
     try {
@@ -305,30 +328,66 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
       >
         {rotuloStatus[status]}
       </span>
-      <div className="ml-auto flex overflow-hidden rounded-lg border border-slate-200 text-sm">
+      <div className="ml-auto flex items-center gap-2">
+        <div className="flex overflow-hidden rounded-lg border border-slate-200 text-sm">
+          <button
+            onClick={() => setEtapa("evolucao")}
+            className={`whitespace-nowrap ${celular ? "px-2 py-1 text-xs" : "px-3 py-1.5"} ${etapa === "evolucao" ? "bg-verde-900 text-white" : "text-slate-600 hover:bg-slate-50"}`}
+          >
+            1 · Evolução
+          </button>
+          <button
+            onClick={() => setEtapa("form")}
+            className={`whitespace-nowrap ${celular ? "px-2 py-1 text-xs" : "px-3 py-1.5"} ${etapa === "form" ? "bg-verde-900 text-white" : "text-slate-600 hover:bg-slate-50"}`}
+          >
+            2 · {celular ? "Alta" : "Dados da alta"}
+          </button>
+          <button
+            onClick={abrirPreview}
+            disabled={docs.length === 0 || status === "carregando"}
+            className={`whitespace-nowrap ${celular ? "px-2 py-1 text-xs" : "px-3 py-1.5"} ${etapa === "preview" ? "bg-verde-900 text-white" : "text-slate-600 hover:bg-slate-50"} disabled:opacity-40`}
+          >
+            3 · {celular ? "Docs" : "Documentos"} ({docs.length})
+          </button>
+        </div>
         <button
-          onClick={() => setEtapa("form")}
-          className={`px-3 py-1.5 ${etapa === "form" ? "bg-verde-900 text-white" : "text-slate-600 hover:bg-slate-50"}`}
+          onClick={alternarCelular}
+          aria-pressed={celular}
+          title={celular ? "Voltar à visualização de computador" : "Visualização para celular"}
+          className={`rounded-md px-1.5 py-1 text-base leading-none ${celular ? "bg-verde-100 text-verde-900" : "text-slate-400 hover:bg-slate-100 hover:text-slate-600"}`}
         >
-          1 · Dados da alta
-        </button>
-        <button
-          onClick={abrirPreview}
-          disabled={docs.length === 0 || status === "carregando"}
-          className={`px-3 py-1.5 ${etapa === "preview" ? "bg-verde-900 text-white" : "text-slate-600 hover:bg-slate-50"} disabled:opacity-40`}
-        >
-          2 · Documentos ({docs.length})
+          {celular ? "🖥" : "📱"}
         </button>
       </div>
     </div>
   );
 
   return (
-    <Modal aberto aoFechar={aoFechar} titulo={titulo} largura="max-w-[1200px]" altura="h-[92vh]" semPadding>
-      {etapa === "form" ? (
-        <div className="grid h-full lg:grid-cols-[1fr_320px]">
+    <Modal aberto aoFechar={aoFechar} titulo={titulo} largura="max-w-[1200px]" altura={celular ? "h-[96vh]" : "h-[92vh]"} semPadding>
+      {etapa === "evolucao" ? (
+        <div className="flex h-full flex-col gap-2 p-4 sm:p-6">
+          <div className="flex items-baseline justify-between gap-3">
+            <h3 className="text-sm font-bold tracking-wide text-verde-900 uppercase">Evolução</h3>
+            <span className="text-xs text-slate-400">Salva automaticamente · fica disponível enquanto o leito estiver ativo</span>
+          </div>
+          <textarea
+            value={form.evolucao}
+            onChange={(e) => set("evolucao", e.target.value)}
+            disabled={status === "carregando"}
+            placeholder={status === "carregando" ? "Carregando…" : "Escreva a evolução da paciente…"}
+            spellCheck
+            className="inp min-h-0 flex-1 resize-none p-4 font-[Arial] text-[15px] leading-relaxed"
+          />
+        </div>
+      ) : etapa === "form" ? (
+        <div className={`grid h-full ${celular ? "grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto]" : "lg:grid-cols-[minmax(0,1fr)_320px]"}`}>
           {/* ===== Formulário ===== */}
-          <div className="space-y-5 overflow-y-auto px-6 py-5">
+          <div className={`space-y-5 overflow-y-auto ${celular ? "px-3 py-4" : "px-6 py-5"}`}>
+            <datalist id="vias-alcon">
+              {VIAS.map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
             <Secao titulo="Dados da paciente">
               <div className="grid gap-3 sm:grid-cols-2">
                 <Campo rotulo="Nome completo">
@@ -356,18 +415,39 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
             <Secao titulo="Tipo de internação" dica="escolha uma">
               <div className="grid gap-2 sm:grid-cols-2">
                 {(Object.keys(ROTULOS.tipo) as TipoInternacao[]).map((t) => (
-                  <Opcao
-                    key={t}
-                    tipo="radio"
-                    marcado={form.tipo === t}
-                    aoClicar={() => set("tipo", form.tipo === t ? null : t)}
-                    rotulo={ROTULOS.tipo[t]}
-                    detalhe={
-                      t === "parto_normal" || t === "parto_cesareo"
-                        ? "Retirada de pontos + licença 120 dias (desde a internação)"
-                        : "Histopatológico + atestado 14 dias (desde a internação)"
-                    }
-                  />
+                  <div key={t} className={t === "parto_normal" && form.tipo === t ? "rounded-lg ring-1 ring-verde-600" : ""}>
+                    <Opcao
+                      tipo="radio"
+                      marcado={form.tipo === t}
+                      aoClicar={() => setForm((f) => ({ ...f, tipo: f.tipo === t ? null : t, rafia: t === "parto_normal" ? f.rafia : null }))}
+                      rotulo={ROTULOS.tipo[t]}
+                      detalhe={
+                        t === "parto_normal"
+                          ? "Licença 120 dias (+ orientações se com rafia)"
+                          : t === "parto_cesareo"
+                            ? "Retirada de pontos + licença 120 dias"
+                            : "Histopatológico + atestado 14 dias"
+                      }
+                    />
+                    {t === "parto_normal" && form.tipo === t && (
+                      <div className="flex gap-2 px-3 pt-1 pb-2.5 pl-9">
+                        {(["sem", "com"] as const).map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            aria-pressed={form.rafia === r}
+                            onClick={() => set("rafia", form.rafia === r ? null : r)}
+                            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold ${
+                              form.rafia === r ? "border-verde-700 bg-verde-100 text-verde-950" : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                            }`}
+                          >
+                            <span className={`h-3 w-3 rounded-full border-2 ${form.rafia === r ? "border-verde-700 bg-verde-700" : "border-slate-300"}`} />
+                            {r === "sem" ? "Sem rafia" : "Com rafia"}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 ))}
               </div>
             </Secao>
@@ -379,7 +459,14 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
                     key={c}
                     tipo="check"
                     marcado={form.condicoes.includes(c)}
-                    aoClicar={() => set("condicoes", alternar(form.condicoes, c))}
+                    aoClicar={() =>
+                      setForm((f) => {
+                        const condicoes = alternar(f.condicoes, c);
+                        // Alto risco: puerpério passa automaticamente para retorno no PNE-HUMI
+                        const puerperio = c === "alto_risco" && condicoes.includes(c) ? "pne_humi" : f.puerperio;
+                        return { ...f, condicoes, puerperio };
+                      })
+                    }
                     rotulo={ROTULOS.condicao[c]}
                     detalhe={ROTULOS.condicaoGera[c]}
                   />
@@ -443,53 +530,14 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
               <EditorItens itens={form.receita} aoMudar={(v) => set("receita", v)} />
 
               {/* ===== Folhas à parte: uma por via ===== */}
-              <div className="mt-5">
-                <SubTitulo
-                  titulo="Medicamentos em folha à parte"
-                  dica="cada via sai em um receituário próprio"
-                />
-                <div className="space-y-3">
-                  {form.folhasParte.map((fp, i) => (
-                    <div key={fp.uid} className="rounded-xl border border-verde-300/70 bg-verde-50/60 p-3">
-                      <div className="mb-2 flex items-center gap-2">
-                        <span className="whitespace-nowrap text-xs font-bold text-verde-800">Receituário {i + 1}</span>
-                        <input
-                          list="vias-alcon"
-                          className="inp w-60 font-semibold uppercase"
-                          placeholder="Via (ex.: USO ORAL)"
-                          value={fp.via}
-                          onChange={(e) =>
-                            set("folhasParte", form.folhasParte.map((x) => (x.uid === fp.uid ? { ...x, via: e.target.value } : x)))
-                          }
-                        />
-                        <button
-                          type="button"
-                          onClick={() => set("folhasParte", form.folhasParte.filter((x) => x.uid !== fp.uid))}
-                          className="ml-auto whitespace-nowrap rounded-md px-2 py-1 text-xs text-red-700 hover:bg-red-50"
-                        >
-                          Remover receituário
-                        </button>
-                      </div>
-                      <EditorItens
-                        itens={fp.itens}
-                        aoMudar={(v) => set("folhasParte", form.folhasParte.map((x) => (x.uid === fp.uid ? { ...x, itens: v } : x)))}
-                      />
-                    </div>
-                  ))}
-                  <datalist id="vias-alcon">
-                    {VIAS.map((v) => (
-                      <option key={v} value={v} />
-                    ))}
-                  </datalist>
-                  <button
-                    type="button"
-                    onClick={() => set("folhasParte", [...form.folhasParte, novaFolhaParte(form.folhasParte.length ? "USO SUBCUTÂNEO" : "USO ORAL")])}
-                    className="w-full rounded-lg border border-dashed border-verde-600/60 py-2 text-sm font-medium text-verde-800 hover:bg-verde-50"
-                  >
-                    + Nova folha à parte (outra via)
-                  </button>
-                </div>
-              </div>
+              <ListaReceituarios
+                titulo="Medicamentos em folha à parte"
+                dica="cada via sai em um receituário próprio"
+                rotulo="Receituário"
+                botao="+ Nova folha à parte (outra via)"
+                lista={form.folhasParte}
+                aoMudar={(v) => set("folhasParte", v)}
+              />
 
               {/* ===== Receituários livres: título + texto ===== */}
               <div className="mt-5">
@@ -531,6 +579,16 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
                   </button>
                 </div>
               </div>
+
+              {/* ===== Antibióticos: 2 vias ===== */}
+              <ListaReceituarios
+                titulo="Antibióticos"
+                dica="cada receituário sai em 2 vias (farmácia e paciente)"
+                rotulo="Antibiótico"
+                botao="+ Novo receituário de antibiótico"
+                lista={form.antibioticos}
+                aoMudar={(v) => set("antibioticos", v)}
+              />
             </Secao>
 
             <Secao titulo="Planejamento familiar" dica="cada opção gera seu receituário">
@@ -564,11 +622,33 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
           </div>
 
           {/* ===== Resumo lateral ===== */}
-          <aside className="flex flex-col border-t border-slate-200 bg-verde-50 lg:border-t-0 lg:border-l">
-            <div className="flex-1 overflow-y-auto px-5 py-5">
+          <aside
+            className={`flex flex-col border-t border-slate-200 bg-verde-50 ${celular ? "" : "lg:border-t-0 lg:border-l"}`}
+          >
+            {celular && (
+              <div className="flex items-center gap-2 px-3 py-2">
+                <button
+                  onClick={() => setResumoAberto((a) => !a)}
+                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm text-verde-900 hover:bg-white"
+                >
+                  <span className="text-xs">{resumoAberto ? "▾" : "▸"}</span>
+                  <b>{docs.length}</b> documento(s)
+                  <span className="truncate text-xs text-slate-500">· {docs.map((d) => d.rotulo).join(", ")}</span>
+                </button>
+                <button
+                  disabled={docs.length === 0}
+                  onClick={abrirPreview}
+                  className="shrink-0 rounded-lg bg-verde-900 px-3 py-2 text-sm font-semibold text-white hover:bg-verde-800 disabled:opacity-50"
+                >
+                  Ver →
+                </button>
+              </div>
+            )}
+            <div className={celular ? (resumoAberto ? "max-h-[45vh] overflow-y-auto border-t border-verde-100" : "hidden") : "flex min-h-0 flex-1 flex-col"}>
+            <div className={`flex-1 overflow-y-auto ${celular ? "px-4 py-3" : "px-5 py-5"}`}>
               <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-verde-700">Serão gerados</p>
               <p className="mb-4 text-sm text-slate-600">
-                <b className="text-verde-950">{docs.length}</b> documento(s) em <b className="text-verde-950">{folhas}</b> folha(s)
+                <b className="text-verde-950">{docs.length}</b> documento(s) · uma página A4 cada
               </p>
               <ol className="space-y-1.5">
                 {docs.map((d, i) => (
@@ -587,13 +667,15 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
               )}
             </div>
             <div className="space-y-2 border-t border-verde-100 p-4">
-              <button
-                disabled={docs.length === 0}
-                onClick={abrirPreview}
-                className="w-full rounded-lg bg-verde-900 py-2.5 font-semibold text-white shadow hover:bg-verde-800 disabled:opacity-50"
-              >
-                Pré-visualizar e imprimir →
-              </button>
+              {!celular && (
+                <button
+                  disabled={docs.length === 0}
+                  onClick={abrirPreview}
+                  className="w-full rounded-lg bg-verde-900 py-2.5 font-semibold text-white shadow hover:bg-verde-800 disabled:opacity-50"
+                >
+                  Pré-visualizar e imprimir →
+                </button>
+              )}
               {confirmandoAlta ? (
                 <div className="flex gap-2">
                   <button onClick={() => setConfirmandoAlta(false)} className="flex-1 rounded-lg py-2 text-sm text-slate-600 hover:bg-white">
@@ -636,6 +718,7 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
                 </button>
               )}
             </div>
+            </div>
           </aside>
         </div>
       ) : (
@@ -672,10 +755,10 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
               🖨 Imprimir / salvar PDF ({paginasNoPdf})
             </button>
           </div>
-          <div className="flex-1 overflow-auto bg-slate-200/70 p-6">
+          <div className={`flex-1 overflow-auto bg-slate-200/70 ${celular ? "p-3" : "p-6"}`}>
             <div
               ref={previewRef}
-              className="doc-preview"
+              className={`doc-preview ${celular ? "compacto" : ""}`}
               onInput={aoEditarFolha}
               onBlur={() => {
                 ajustarTracejados(previewRef.current);
@@ -702,6 +785,63 @@ function Secao({ titulo, dica, children }: { titulo: string; dica?: string; chil
       </h3>
       {children}
     </section>
+  );
+}
+
+/** Lista de receituários, cada um com sua via e seus medicamentos (folha à parte, antibióticos). */
+function ListaReceituarios({
+  titulo,
+  dica,
+  rotulo,
+  botao,
+  lista,
+  aoMudar,
+}: {
+  titulo: string;
+  dica: string;
+  rotulo: string;
+  botao: string;
+  lista: FolhaParte[];
+  aoMudar: (v: FolhaParte[]) => void;
+}) {
+  const mudar = (uid: string, m: Partial<FolhaParte>) => aoMudar(lista.map((x) => (x.uid === uid ? { ...x, ...m } : x)));
+  return (
+    <div className="mt-5">
+      <SubTitulo titulo={titulo} dica={dica} />
+      <div className="space-y-3">
+        {lista.map((fp, i) => (
+          <div key={fp.uid} className="rounded-xl border border-verde-300/70 bg-verde-50/60 p-3">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="whitespace-nowrap text-xs font-bold text-verde-800">
+                {rotulo} {i + 1}
+              </span>
+              <input
+                list="vias-alcon"
+                className="inp w-60 font-semibold uppercase"
+                placeholder="Via (ex.: USO ORAL)"
+                value={fp.via}
+                onChange={(e) => mudar(fp.uid, { via: e.target.value })}
+              />
+              <button
+                type="button"
+                onClick={() => aoMudar(lista.filter((x) => x.uid !== fp.uid))}
+                className="ml-auto whitespace-nowrap rounded-md px-2 py-1 text-xs text-red-700 hover:bg-red-50"
+              >
+                Remover
+              </button>
+            </div>
+            <EditorItens itens={fp.itens} aoMudar={(v) => mudar(fp.uid, { itens: v })} />
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() => aoMudar([...lista, novaFolhaParte("USO ORAL")])}
+          className="w-full rounded-lg border border-dashed border-verde-600/60 py-2 text-sm font-medium text-verde-800 hover:bg-verde-50"
+        >
+          {botao}
+        </button>
+      </div>
+    </div>
   );
 }
 

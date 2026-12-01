@@ -67,7 +67,10 @@ export function formInicial(p: {
     hb: "maior11",
     alergiaDipirona: false,
     receita: receitaPadrao("maior11", false),
+    rafia: null,
     folhasParte: [],
+    antibioticos: [],
+    evolucao: "",
     planejamento: [],
     puerperio: "ubs",
     livres: [],
@@ -99,6 +102,11 @@ export function migrarForm(base: FormAlta, salvo: Record<string, unknown> | null
   delete f.folhaParte;
   delete f.receituarioLivre;
   delete f.dataParto;
+  if (!Array.isArray(f.antibioticos)) f.antibioticos = [];
+  if (typeof f.evolucao !== "string") f.evolucao = "";
+  if (f.rafia === undefined) f.rafia = null;
+  // "DIU" antigo virou "DIU no HUMI"
+  f.planejamento = (f.planejamento ?? []).map((p) => ((p as string) === "diu" ? "diu_humi" : p)).filter((p) => p in PLANEJAMENTO);
   return f;
 }
 
@@ -154,18 +162,44 @@ const HISTOPATOLOGICO = receita("histopatologico", "Histopatológico", [
   { t: "p", texto: "TELEFONE PARA CONTATO: 2109-1054", negrito: true, centro: true },
 ]);
 
+/** Encaminhamento à UBS de referência (puerpério). Também acompanha as opções de DIU. */
+const ENCAMINHAMENTO_UBS = receita("puerperio-ubs", "Encaminhamento UBS (puerpério)", [
+  { t: "espaco" },
+  destaque("ENCAMINHO À UNIDADE BÁSICA DE SAÚDE (UBS) DE REFERÊNCIA PARA ACOMPANHAMENTO PUERPERAL, CONFORME AGENDAMENTO PRÉVIO."),
+]);
+
+/** Parto normal com rafia: orientações de higiene. */
+const ORIENTACOES_RAFIA = receita("orientacoes-rafia", "Orientações de alta (rafia)", [
+  { t: "p", texto: "ORIENTAÇÕES DE ALTA HOSPITALAR", negrito: true, centro: true },
+  { t: "espaco" },
+  { t: "p", texto: "1. CUIDADOS PUERPERAIS E COM A REGIÃO ÍNTIMA:", negrito: true },
+  {
+    t: "lista",
+    itens: [
+      "Cuidados puerperais, higiene íntima local e compressa fria em região vulvar 2x/dia.",
+      "Realizar higiene íntima local com água corrente e sabonete neutro após cada evacuação e a cada troca de absorvente, secando delicadamente com toalha limpa ou gaze, sem esfregar.",
+      "Trocar o absorvente externo com frequência (a cada 3 a 4 horas ou sempre que úmido). Não utilizar absorventes internos ou duchas vaginais.",
+      "Os pontos na região vulvar foram feitos com fio absorvível e são absorvidos/caem sozinhos em cerca de 10 a 20 dias (não é preciso retirar no posto, apenas avaliar na consulta puerperal em 7 a 10 dias).",
+    ],
+  },
+]);
+
 const PLANEJAMENTO: Record<Planejamento, Documento[]> = {
-  diu: [
-    receita("bhcg", "Solicitação de β-HCG", [
+  diu_humi: [
+    receita("diu-humi", "Encaminhamento DIU (HUMI)", [
       { t: "espaco" },
-      destaque("SOLICITO EXAME DE BHCG"),
-      { t: "p", texto: "(Realizar dois dias antes do ambulatório para colocação de DIU)", italico: true, centro: true },
-    ]),
-    receita("diu", "Encaminhamento DIU", [
-      { t: "espaco" },
-      destaque("ENCAMINHO AO AMBULATÓRIO DE DIU"),
+      destaque("ENCAMINHO AO AMBULATÓRIO DE DIU DO HUMI"),
       { t: "lista", itens: ["TRAZER EXAME DE BETA-HCG NO MOMENTO DA CONSULTA."] },
     ]),
+    ENCAMINHAMENTO_UBS,
+  ],
+  diu_ubs: [
+    receita("diu-ubs", "Encaminhamento DIU (UBS)", [
+      { t: "espaco" },
+      destaque("ENCAMINHO AO AMBULATÓRIO DE DIU NA UNIDADE BÁSICA DE REFERÊNCIA"),
+      { t: "lista", itens: ["LEVAR EXAME DE BETA-HCG NO MOMENTO DA CONSULTA."] },
+    ]),
+    ENCAMINHAMENTO_UBS,
   ],
   implanon: [
     receita("implanon", "Encaminhamento Implanon (UBS)", [
@@ -275,6 +309,22 @@ export function gerarDocumentos(f: FormAlta): Documento[] {
     docs.push(receita(`folha-parte-${i}`, `Folha à parte · ${via}`, [{ t: "via", texto: via }, { t: "itens", itens: itens.map(limpa) }]));
   });
 
+  // 3b. Antibióticos: cada receituário sai em 2 vias (1ª retida na farmácia, 2ª da paciente)
+  f.antibioticos.forEach((fp, i) => {
+    const itens = fp.itens.filter(preenchido);
+    if (!itens.length) return;
+    const via = (fp.via || "USO ORAL").toUpperCase();
+    (["1ª VIA – FARMÁCIA", "2ª VIA – PACIENTE"] as const).forEach((rotuloVia, v) =>
+      docs.push(
+        receita(`antibiotico-${i}-${v + 1}`, `Antibiótico · ${via} · ${v + 1}ª via`, [
+          { t: "p", texto: rotuloVia, negrito: true, centro: true },
+          { t: "via", texto: via },
+          { t: "itens", itens: itens.map(limpa) },
+        ])
+      )
+    );
+  });
+
   // 4. Tipo de internação
   if (f.tipo === "parto_normal" || f.tipo === "parto_cesareo") {
     docs.push({
@@ -292,23 +342,27 @@ export function gerarDocumentos(f: FormAlta): Documento[] {
         },
       ],
     });
-    const cesarea = f.tipo === "parto_cesareo";
-    docs.push({
-      kind: "folha",
-      id: "pontos",
-      rotulo: "Encaminhamento retirada de pontos",
-      titulo: "ENCAMINHAMENTO À UNIDADE BÁSICA DE SAÚDE",
-      mostrarNome: true,
-      blocos: [
-        { t: "espaco" },
-        {
-          t: "p",
-          justificado: true,
-          texto: `ENCAMINHO PACIENTE EM PUERPÉRIO PARA ACOMPANHAMENTO NA ATENÇÃO PRIMÁRIA À SAÚDE PARA RETIRADA DE PONTOS${cesarea ? " CIRÚRGICOS" : ""}, 14 DIAS APÓS O PARTO.`,
-        },
-      ],
-      fecho: "ATENCIOSAMENTE,",
-    });
+    // Retirada de pontos: só na cesárea (no parto normal, a rafia usa fio absorvível)
+    if (f.tipo === "parto_cesareo") {
+      docs.push({
+        kind: "folha",
+        id: "pontos",
+        rotulo: "Encaminhamento retirada de pontos",
+        titulo: "ENCAMINHAMENTO À UNIDADE BÁSICA DE SAÚDE",
+        mostrarNome: true,
+        blocos: [
+          { t: "espaco" },
+          {
+            t: "p",
+            justificado: true,
+            texto:
+              "ENCAMINHO PACIENTE EM PUERPÉRIO PARA ACOMPANHAMENTO NA ATENÇÃO PRIMÁRIA À SAÚDE PARA RETIRADA DE PONTOS CIRÚRGICOS ENTRE 7 A 14 DIAS APÓS O PARTO.",
+          },
+        ],
+        fecho: "ATENCIOSAMENTE,",
+      });
+    }
+    if (f.tipo === "parto_normal" && f.rafia === "com") docs.push(ORIENTACOES_RAFIA);
   }
 
   if (f.tipo === "abortamento" || f.tipo === "amiu") {
@@ -361,19 +415,10 @@ export function gerarDocumentos(f: FormAlta): Documento[] {
   }
 
   // 6. Planejamento familiar (sem repetir documentos)
-  for (const p of f.planejamento) for (const d of PLANEJAMENTO[p]) docs.push(d);
+  for (const p of f.planejamento) for (const d of PLANEJAMENTO[p] ?? []) docs.push(d);
 
   // 7. Puerpério
-  if (f.puerperio === "ubs") {
-    docs.push(
-      receita("puerperio-ubs", "Encaminhamento UBS (puerpério)", [
-        { t: "espaco" },
-        destaque(
-          "ENCAMINHO À UNIDADE BÁSICA DE SAÚDE (UBS) DE REFERÊNCIA PARA ACOMPANHAMENTO PUERPERAL, CONFORME AGENDAMENTO PRÉVIO."
-        ),
-      ])
-    );
-  }
+  if (f.puerperio === "ubs") docs.push(ENCAMINHAMENTO_UBS);
   if (f.puerperio === "pne_humi") {
     docs.push(
       receita("puerperio-pne", "Encaminhamento PNE-HUMI", [

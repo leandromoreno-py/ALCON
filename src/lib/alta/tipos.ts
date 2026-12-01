@@ -2,7 +2,8 @@ export type TipoInternacao = "parto_normal" | "parto_cesareo" | "abortamento" | 
 export type Condicao = "alto_risco" | "has" | "dmg" | "dm2" | "sifilis";
 export type FaixaHb = "maior11" | "entre9e11" | "menor9";
 export type Planejamento =
-  | "diu"
+  | "diu_humi"
+  | "diu_ubs"
   | "implanon"
   | "laqueadura_realizada"
   | "laqueadura_interesse"
@@ -39,6 +40,8 @@ export type FormAlta = {
   prontuario: string;
   dataInternacao: string; // dd/mm/aaaa — também é a data de início do atestado/licença
   tipo: TipoInternacao | null;
+  /** Só no parto normal: com ou sem rafia (com rafia gera as orientações de higiene) */
+  rafia: "sem" | "com" | null;
   condicoes: Condicao[];
   hb: FaixaHb;
   alergiaDipirona: boolean;
@@ -49,6 +52,10 @@ export type FormAlta = {
   puerperio: Puerperio | null;
   /** Receituários livres: título (ex.: "USO ORAL") + texto. */
   livres: ReceituarioLivre[];
+  /** Antibióticos: cada receituário sai em 2 vias */
+  antibioticos: FolhaParte[];
+  /** Evolução do dia (texto livre, só para editar e consultar) */
+  evolucao: string;
 };
 
 export type FolhaParte = { uid: string; via: string; itens: ItemReceita[] };
@@ -86,7 +93,8 @@ export const ROTULOS = {
     menor9: "Noripurum IV + ferro terapêutico",
   } satisfies Record<FaixaHb, string>,
   planejamento: {
-    diu: "DIU",
+    diu_humi: "DIU no HUMI",
+    diu_ubs: "DIU na UBS",
     implanon: "Implanon",
     laqueadura_realizada: "Laqueadura — já realizou",
     laqueadura_interesse: "Laqueadura — tem interesse",

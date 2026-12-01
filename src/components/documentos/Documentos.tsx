@@ -247,9 +247,13 @@ function DocumentoView({ doc, dados, editavel }: { doc: Documento; dados: Dados;
             HUMI
           </span>
           <img src={arquivo("/instituicao/ebserh.png")} alt="EBSERH" className="humi-img" style={{ left: "1.1in", top: "0.87in", width: "1.04in", height: "0.29in" }} />
-          <span className="humi-t humi-linha" style={{ top: "1.24in" }}>Paciente:{"_".repeat(80)}</span>
-          <span className="humi-t humi-linha" style={{ top: "1.6in", right: "0.18in" }}>{"_".repeat(90)}</span>
-          <span className="humi-t" style={{ left: "0.07in", top: "1.98in" }}>Prontuário: __________________</span>
+          {/* Paciente: nome sobre as duas linhas do modelo (quebra para a 2ª se for longo) */}
+          <span className="humi-paciente" style={{ top: "1.13in" }}>
+            Paciente: <span style={{ fontWeight: 400 }}>{nome}</span>
+          </span>
+          <span className="humi-t" style={{ left: "0.07in", top: "1.98in" }}>
+            Prontuário: <span className="humi-valor">{dados.prontuario}</span>
+          </span>
           <span className="humi-t" style={{ left: "0.07in", top: "2.33in", whiteSpace: "pre" }}>Data da Alta:   <span data-hoje="">{dados.data}</span></span>
           <span className="humi-t" style={{ left: 0, right: 0, top: "3.0in", textAlign: "center" }}>___________________________</span>
           <span className="humi-t" style={{ left: 0, right: 0, top: "3.25in", textAlign: "center", fontSize: "10pt" }}>
