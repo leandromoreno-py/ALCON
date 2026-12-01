@@ -20,11 +20,13 @@ body {
 }
 
 /* ================= Documentos impressos ================= */
-/* Folha carta em paisagem com duas vias (5,5 × 8,5 pol.), como no modelo oficial */
-.doc-folha {
-  width: 11in;
-  height: 8.5in;
-  display: flex;
+/* Um documento por folha A4 em retrato. O desenho do documento é feito em 6,01 × 8,5 pol.
+   e ampliado 1,375× para ocupar a A4 inteira: impresso "2 páginas por folha", cada
+   receituário volta ao tamanho do modelo oficial (inclusive o canhoto do HUMI). */
+.doc-a4 {
+  width: 210mm;
+  height: 297mm;
+  overflow: hidden;
   background: #fff;
   color: #000;
   font-family: Arial, Helvetica, sans-serif;
@@ -32,9 +34,10 @@ body {
   line-height: 1.35;
 }
 .doc-via {
-  width: 5.5in;
+  width: 6.0127in;
   height: 8.5in;
-  padding: 0.5in 0.62in 0.42in;
+  zoom: 1.375;
+  padding: 0.5in 0.75in 0.42in;
   overflow: hidden;
 }
 .doc { height: 100%; display: flex; flex-direction: column; }
@@ -69,20 +72,22 @@ body {
 .doc-orient { font-family: "Times New Roman", serif; font-size: 7.5pt; line-height: 1.25; margin: 8px 0; outline: none; flex: 1; }
 .doc-orient p { margin-bottom: 2px; }
 
-/* Pré-visualização na tela */
-.doc-preview .doc-folha { box-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 8px 24px rgb(15 42 29 / 0.10); margin: 0 auto 24px; }
-.doc-preview .doc-via + .doc-via { border-left: 1px dashed #ddd; }
+/* Pré-visualização na tela: páginas lado a lado, com a caixa "imprimir" no topo */
+.doc-preview { display: flex; flex-wrap: wrap; gap: 28px 24px; justify-content: center; }
+.doc-pagina { display: flex; flex-direction: column; gap: 8px; }
+.doc-preview .doc-a4 { zoom: 0.52; box-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 8px 24px rgb(15 42 29 / 0.10); transition: opacity .15s; }
+.doc-pagina.oculta .doc-a4 { opacity: 0.35; filter: grayscale(1); }
 
 /* Área exclusiva da impressão */
 #area-impressao { display: none; }
 
-@page { size: letter landscape; margin: 0; }
+@page { size: A4 portrait; margin: 0; }
 
 @media print {
   body > *:not(#area-impressao) { display: none !important; }
   #area-impressao { display: block; }
-  #area-impressao .doc-folha { break-after: page; }
-  #area-impressao .doc-folha:last-child { break-after: auto; }
+  #area-impressao .doc-a4 { break-after: page; }
+  #area-impressao .doc-a4:last-child { break-after: auto; }
   body { background: #fff; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

@@ -45,7 +45,11 @@ type Props = {
   aoDarAlta: (p: Paciente) => Promise<void>;
 };
 
-export type Rascunho = FormAlta & { edicoes?: Edicoes };
+export type Rascunho = FormAlta & {
+  edicoes?: Edicoes;
+  /** ids dos documentos ocultos no PDF */
+  ocultos?: string[];
+};
 
 type Status = "carregando" | "vazio" | "salvando" | "salvo" | "erro";
 
@@ -72,6 +76,9 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
   const edicoesRef = useRef<Edicoes>({});
   const [edicoesAbertas, setEdicoesAbertas] = useState<Edicoes>({});
   const sujos = useRef<Set<string>>(new Set());
+  // Páginas ocultas no PDF (caixa de seleção no topo de cada página)
+  const [ocultos, setOcultos] = useState<Set<string>>(new Set());
+  const ocultosRef = useRef<string[]>([]);
 
   // ---------- Carregar rascunho salvo ----------
   const carregado = useRef(false);
@@ -82,9 +89,11 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
       .then((r) => {
         if (!vivo) return;
         if (r) {
-          const { edicoes, ...resto } = r;
+          const { edicoes, ocultos: ocultosSalvos, ...resto } = r;
           const f = migrarForm(base, resto as unknown as Record<string, unknown>);
           edicoesRef.current = edicoes ?? {};
+          ocultosRef.current = ocultosSalvos ?? [];
+          setOcultos(new Set(ocultosSalvos ?? []));
           pularAutosave.current = true;
           // Nome, prontuário e internação sempre vêm da lista (podem ter sido atualizados na admissão)
           setForm({ ...f, nome: paciente.nome, prontuario: paciente.prontuario, dataInternacao: base.dataInternacao || f.dataInternacao });
@@ -118,7 +127,7 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
     pendente.current = null;
     setStatus("salvando");
     try {
-      await rascunhoRef.current(paciente, { ...formRef.current, edicoes: edicoesRef.current });
+      await rascunhoRef.current(paciente, { ...formRef.current, edicoes: edicoesRef.current, ocultos: ocultosRef.current });
       setStatus("salvo");
     } catch {
       setStatus("erro");
@@ -144,7 +153,7 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
     () => () => {
       if (pendente.current) {
         clearTimeout(pendente.current);
-        void rascunhoRef.current(paciente, { ...formRef.current, edicoes: edicoesRef.current }).catch(() => {});
+        void rascunhoRef.current(paciente, { ...formRef.current, edicoes: edicoesRef.current, ocultos: ocultosRef.current }).catch(() => {});
       }
     },
     [paciente]
@@ -163,6 +172,7 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
     });
   }, [etapa, docs, form.nome, form.prontuario, edicoesAbertas]);
   const qtdEditados = itensPreview.filter((d) => d.editado).length;
+  const paginasNoPdf = itensPreview.filter((d) => !ocultos.has(d.id)).length;
 
   // Ao abrir a pré-visualização: ajusta os traços "medicamento ----- quantidade" (após carregar as fontes)
   useEffect(() => {
@@ -201,6 +211,24 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
     pendenteEdicao.current = setTimeout(guardarEdicoes, 700);
   }
 
+  function alternarOculto(id: string) {
+    setOcultos((o) => {
+      const n = new Set(o);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      ocultosRef.current = [...n];
+      return n;
+    });
+    agendarSalvamento();
+  }
+
+  function mostrarTodas(sim: boolean) {
+    const n = sim ? new Set<string>() : new Set(itensPreview.map((d) => d.id));
+    ocultosRef.current = [...n];
+    setOcultos(n);
+    agendarSalvamento();
+  }
+
   function desfazerEdicoes() {
     edicoesRef.current = {};
     sujos.current.clear();
@@ -231,7 +259,7 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
 
   async function imprimir() {
     const origem = previewRef.current;
-    if (!origem) return;
+    if (!origem || paginasNoPdf === 0) return;
     let area = document.getElementById("area-impressao");
     if (!area) {
       area = document.createElement("div");
@@ -242,13 +270,14 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
     // guarda o que foi ajustado/editado antes de imprimir
     origem.querySelectorAll<HTMLElement>("[data-doc]").forEach((el) => sujos.current.add(el.dataset.doc ?? ""));
     guardarEdicoes();
-    area.innerHTML = origem.innerHTML; // leva junto as edições feitas na pré-visualização
+    // Só as páginas marcadas, uma A4 por documento (leva junto as edições feitas na pré-visualização)
+    area.innerHTML = [...origem.querySelectorAll<HTMLElement>(".doc-pagina:not(.oculta) .doc-a4")].map((el) => el.outerHTML).join("");
     area.querySelectorAll("[contenteditable]").forEach((el) => el.removeAttribute("contenteditable"));
     window.print();
     try {
       if (pendente.current) clearTimeout(pendente.current);
       pendente.current = null;
-      await aoSalvar(paciente, { ...form, edicoes: edicoesRef.current });
+      await aoSalvar(paciente, { ...form, edicoes: edicoesRef.current, ocultos: ocultosRef.current });
       setStatus("salvo");
     } catch {
       setAviso("Documentos impressos, mas não foi possível salvar no banco.");
@@ -616,7 +645,7 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
               ← Voltar ao formulário
             </button>
             <p className="text-sm text-slate-500">
-              ✎ Clique em qualquer texto da folha para ajustar. As edições ficam salvas.
+              ✎ Clique no texto para editar (fica salvo)
             </p>
             {qtdEditados > 0 && (
               <button onClick={desfazerEdicoes} className="rounded-lg px-3 py-1.5 text-sm text-verde-800 underline-offset-2 hover:underline">
@@ -624,25 +653,36 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
               </button>
             )}
             {aviso && <p className="text-sm text-red-700">{aviso}</p>}
+            <span className="ml-auto flex items-center gap-1 text-sm text-slate-600">
+              <b className="text-verde-950">{paginasNoPdf}</b> de {itensPreview.length} página(s) no PDF ·
+              <button onClick={() => mostrarTodas(true)} className="rounded px-1.5 py-0.5 text-verde-800 hover:bg-verde-50">
+                todas
+              </button>
+              /
+              <button onClick={() => mostrarTodas(false)} className="rounded px-1.5 py-0.5 text-verde-800 hover:bg-verde-50">
+                nenhuma
+              </button>
+            </span>
             <button
               onClick={imprimir}
-              className="ml-auto rounded-lg bg-verde-900 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-verde-800"
+              disabled={paginasNoPdf === 0}
+              title="Uma folha A4 (retrato) por documento. Para 2 por folha, escolha “Páginas por folha: 2” na janela de impressão."
+              className="rounded-lg bg-verde-900 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-verde-800 disabled:opacity-40"
             >
-              🖨 Imprimir / salvar PDF
+              🖨 Imprimir / salvar PDF ({paginasNoPdf})
             </button>
           </div>
           <div className="flex-1 overflow-auto bg-slate-200/70 p-6">
             <div
               ref={previewRef}
               className="doc-preview"
-              style={{ zoom: 0.8 }}
               onInput={aoEditarFolha}
               onBlur={() => {
                 ajustarTracejados(previewRef.current);
                 guardarEdicoes();
               }}
             >
-              <Folhas itens={itensPreview} data={dataEmissao} />
+              <Folhas itens={itensPreview} data={dataEmissao} ocultos={ocultos} aoAlternar={alternarOculto} />
             </div>
           </div>
         </div>

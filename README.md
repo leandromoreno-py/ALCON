@@ -13,7 +13,7 @@ Stack: **Next.js 16** (Vercel) + **Supabase** (banco + login) + **GitHub**.
 - Quadro de pacientes ordenado por leito, com busca e filtros (alta pendente / documentos emitidos).
 - **Gerador de alta** no popup de cada paciente: tipo de internação, condições, Hb, alergia à dipirona, planejamento familiar e puerpério geram automaticamente os documentos (receituário, Noripurum, licença-maternidade, atestado 14 dias, histopatológico, TOTG, penicilina, MRPA, mapa de glicemia, canhoto HUMI, encaminhamentos).
 - Medicamentos editáveis, folha à parte e receituário livre. Na pré-visualização, qualquer texto da folha pode ser editado antes de imprimir.
-- Impressão em folha carta paisagem com duas vias por folha (como o modelo oficial); "Salvar como PDF" no diálogo de impressão. Data sempre a do dia.
+- Impressão/PDF com **um documento por folha A4 (retrato)**; para 2 por folha, use "Páginas por folha: 2" na janela de impressão. Caixa no topo de cada página para incluir/ocultar no PDF (fica salvo). Data sempre a do dia.
 - `/demo`: versão de demonstração com pacientes fictícias, sem banco, para testar os documentos.
 
 Textos clínicos e regras ficam em `src/lib/alta/regras.ts`; cabeçalho/logos/cidade em `src/lib/alta/instituicao.ts`.

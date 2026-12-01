@@ -22,7 +22,7 @@ const DATA_RE = /<span data-hoje="">[^<]*<\/span>/g;
 export function renderizarDocs(docs: Documento[], dados: Omit<Dados, "data">) {
   return docs.map((doc) => {
     const html = renderToStaticMarkup(<DocumentoView doc={doc} dados={{ ...dados, data: "" }} editavel />);
-    return { id: doc.id, html, sig: assinatura(html) };
+    return { id: doc.id, rotulo: doc.rotulo, html, sig: assinatura(html) };
   });
 }
 
@@ -37,22 +37,37 @@ export function lerEdicao(el: HTMLElement) {
 }
 
 /**
- * Folhas paisagem com 2 documentos lado a lado. O conteúdo de cada documento é HTML
- * (gerado ou editado pelo usuário), editável direto na pré-visualização.
+ * Uma página A4 (retrato) por documento. O conteúdo é HTML (gerado ou editado pelo usuário),
+ * editável na pré-visualização. A caixa no topo de cada página inclui/oculta a página no PDF.
  */
-export function Folhas({ itens, data }: { itens: { id: string; sig: string; html: string }[]; data: string }) {
-  const pares: (typeof itens)[] = [];
-  for (let i = 0; i < itens.length; i += 2) pares.push(itens.slice(i, i + 2));
+export function Folhas({
+  itens,
+  data,
+  ocultos,
+  aoAlternar,
+}: {
+  itens: { id: string; sig: string; html: string; rotulo: string }[];
+  data: string;
+  ocultos: Set<string>;
+  aoAlternar: (id: string) => void;
+}) {
   return (
     <>
-      {pares.map((par, i) => (
-        <section key={i} className="doc-folha">
-          {par.map((d) => (
-            <div key={d.id} className="doc-via" data-doc={d.id} data-sig={d.sig} dangerouslySetInnerHTML={{ __html: comData(d.html, data) }} />
-          ))}
-          {par.length === 1 && <div className="doc-via" />}
-        </section>
-      ))}
+      {itens.map((d, i) => {
+        const oculto = ocultos.has(d.id);
+        return (
+          <section key={d.id} className={`doc-pagina ${oculto ? "oculta" : ""}`}>
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-verde-950 shadow-sm select-none">
+              <input type="checkbox" className="h-5 w-5 accent-verde-800" checked={!oculto} onChange={() => aoAlternar(d.id)} />
+              <span className="text-slate-400">{i + 1}.</span> {d.rotulo}
+              <span className={`ml-auto text-xs font-medium ${oculto ? "text-slate-500" : "text-verde-700"}`}>{oculto ? "oculta no PDF" : "no PDF"}</span>
+            </label>
+            <div className="doc-a4">
+              <div className="doc-via" data-doc={d.id} data-sig={d.sig} dangerouslySetInnerHTML={{ __html: comData(d.html, data) }} />
+            </div>
+          </section>
+        );
+      })}
     </>
   );
 }
