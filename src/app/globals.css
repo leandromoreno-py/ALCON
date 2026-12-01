@@ -88,6 +88,7 @@ body {
 }
 
 /* Campos de formulário */
+@layer components {
 .inp {
   width: 100%;
   border: 1px solid #cdd9c6;
@@ -99,3 +100,4 @@ body {
   transition: border-color .15s, box-shadow .15s;
 }
 .inp:focus { border-color: #6B9071; box-shadow: 0 0 0 3px #E3EED4; }
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { compararLeito } from "@/lib/parsePacientes";
 import { brParaIso, isoParaBr } from "@/lib/alta/regras";
@@ -8,6 +8,8 @@ import { COLUNAS_PACIENTE, type LinhaPaciente, type Paciente } from "@/lib/types
 import ModalAlta, { type Rascunho } from "./ModalAlta";
 import ModalImportacao from "./ModalImportacao";
 import ControlePapeis from "./ControlePapeis";
+import ModalDivisao from "./ModalDivisao";
+import { estiloCor, iniciais as iniciaisDe, primeiroNome, type Divisao, type Responsavel } from "@/lib/divisao";
 import { aplicarControle, hojeFortaleza, todosFinalizados, type Estado, type PapelId, type Situacao } from "@/lib/controle";
 import Relogio from "./Relogio";
 
@@ -36,6 +38,12 @@ export default function Painel({
   const [admitindo, setAdmitindo] = useState(false);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todas");
+  // Divisão dos leitos entre os usuários
+  const [responsaveis, setResponsaveis] = useState<Responsavel[]>([]);
+  const [divisao, setDivisao] = useState<Divisao>({});
+  const [dividindo, setDividindo] = useState(false);
+  /** id do responsável, "sem" (sem responsável) ou null (todos) */
+  const [filtroResp, setFiltroResp] = useState<string | null>(null);
   const [menuAberto, setMenuAberto] = useState(false);
   // Data de hoje (Fortaleza): à meia-noite os papéis voltam a "Pendente"
   const [hoje, setHoje] = useState(hojeFortaleza);
@@ -50,6 +58,17 @@ export default function Painel({
   const [mensagem, setMensagem] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(
     erroInicial ? { tipo: "erro", texto: `Erro ao carregar pacientes: ${erroInicial}` } : null
   );
+
+  const carregarDivisao = useCallback(async () => {
+    if (demo) return;
+    const supabase = createClient();
+    const [r, d] = await Promise.all([
+      supabase.from("responsaveis").select("id, nome, cor").order("criado_em"),
+      supabase.from("divisao_leitos").select("leito, responsavel_id"),
+    ]);
+    if (!r.error && r.data) setResponsaveis(r.data as Responsavel[]);
+    if (!d.error && d.data) setDivisao(Object.fromEntries(d.data.map((x) => [x.leito, x.responsavel_id as string])));
+  }, [demo]);
 
   // Multiusuário: qualquer mudança feita por outra pessoa atualiza a lista na hora.
   useEffect(() => {
@@ -66,17 +85,31 @@ export default function Painel({
     const canal = supabase
       .channel("pacientes-ao-vivo")
       .on("postgres_changes", { event: "*", schema: "public", table: "pacientes" }, atualizar)
+      .on("postgres_changes", { event: "*", schema: "public", table: "responsaveis" }, () => carregarDivisao())
+      .on("postgres_changes", { event: "*", schema: "public", table: "divisao_leitos" }, () => carregarDivisao())
       .subscribe();
+    const inicial = setTimeout(carregarDivisao, 0);
     window.addEventListener("focus", atualizar);
     return () => {
       clearTimeout(fila);
+      clearTimeout(inicial);
       window.removeEventListener("focus", atualizar);
       supabase.removeChannel(canal);
     };
-  }, [demo]);
+  }, [demo, carregarDivisao]);
 
   const emitidas = pacientes.filter((p) => p.alta_emitida_em).length;
   const papeisPendentes = pacientes.filter((p) => !todosFinalizados(p.controle, hoje)).length;
+
+  // Leitos ocupados (um quadradinho por leito; RN fica no leito da mãe)
+  const leitosOcupados = useMemo(() => {
+    const m = new Map<string, boolean>();
+    pacientes.forEach((p) => m.set(p.leito, (m.get(p.leito) ?? false) || /^RN\b/.test(p.nome)));
+    return [...m.entries()].map(([leito, rn]) => ({ leito, rn }));
+  }, [pacientes]);
+  const respPorId = useMemo(() => new Map(responsaveis.map((r) => [r.id, r])), [responsaveis]);
+  const leitosDe = (id: string) => leitosOcupados.filter((l) => divisao[l.leito] === id).length;
+  const leitosSemResp = leitosOcupados.filter((l) => !respPorId.has(divisao[l.leito] ?? "")).length;
 
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
@@ -90,6 +123,11 @@ export default function Painel({
               ? !todosFinalizados(p.controle, hoje)
               : true
       )
+      .filter((p) => {
+        if (!filtroResp) return true;
+        const r = divisao[p.leito];
+        return filtroResp === "sem" ? !r || !responsaveis.some((x) => x.id === r) : r === filtroResp;
+      })
       .filter(
         (p) =>
           !termo ||
@@ -98,7 +136,7 @@ export default function Painel({
           p.prontuario.toLowerCase().includes(termo)
       )
       .sort((a, b) => compararLeito(a.leito, b.leito));
-  }, [pacientes, busca, filtro, hoje]);
+  }, [pacientes, busca, filtro, hoje, filtroResp, divisao, responsaveis]);
 
   const prontuariosAtivos = useMemo(() => new Set(pacientes.map((p) => p.prontuario)), [pacientes]);
 
@@ -216,6 +254,64 @@ export default function Painel({
       return;
     }
     setPacientes((lista) => lista.map((x) => (x.id === p.id ? { ...x, controle: data } : x)));
+  }
+
+  /* ---------- Divisão ---------- */
+  async function adicionarResponsavel(nome: string, cor: string): Promise<Responsavel | null> {
+    if (demo) {
+      const novo = { id: `demo-${Date.now()}`, nome, cor };
+      setResponsaveis((l) => [...l, novo]);
+      return novo;
+    }
+    const { data, error } = await createClient().from("responsaveis").insert({ nome, cor }).select("id, nome, cor").single();
+    if (error) {
+      setMensagem({ tipo: "erro", texto: `Erro ao adicionar usuário: ${error.message}` });
+      return null;
+    }
+    setResponsaveis((l) => (l.some((x) => x.id === data.id) ? l : [...l, data as Responsavel]));
+    return data as Responsavel;
+  }
+
+  async function removerResponsavel(id: string) {
+    setResponsaveis((l) => l.filter((r) => r.id !== id));
+    setDivisao((d) => Object.fromEntries(Object.entries(d).filter(([, r]) => r !== id)));
+    if (filtroResp === id) setFiltroResp(null);
+    if (demo) return;
+    const { error } = await createClient().from("responsaveis").delete().eq("id", id);
+    if (error) {
+      setMensagem({ tipo: "erro", texto: `Erro ao remover usuário: ${error.message}` });
+      carregarDivisao();
+    }
+  }
+
+  async function atribuirLeitos(leitos: string[], responsavelId: string | null) {
+    setDivisao((d) => {
+      const n = { ...d };
+      leitos.forEach((l) => (responsavelId ? (n[l] = responsavelId) : delete n[l]));
+      return n;
+    });
+    if (demo) return;
+    const supabase = createClient();
+    const { error } = responsavelId
+      ? await supabase
+          .from("divisao_leitos")
+          .upsert(leitos.map((leito) => ({ leito, responsavel_id: responsavelId, atualizado_em: new Date().toISOString() })), { onConflict: "leito" })
+      : await supabase.from("divisao_leitos").delete().in("leito", leitos);
+    if (error) {
+      setMensagem({ tipo: "erro", texto: `Erro ao salvar a divisão: ${error.message}` });
+      carregarDivisao();
+    }
+  }
+
+  async function limparDivisao() {
+    setDivisao({});
+    setFiltroResp(null);
+    if (demo) return;
+    const { error } = await createClient().from("divisao_leitos").delete().neq("leito", "");
+    if (error) {
+      setMensagem({ tipo: "erro", texto: `Erro ao limpar a divisão: ${error.message}` });
+      carregarDivisao();
+    }
   }
 
   function sairDaEdicao() {
@@ -388,6 +484,12 @@ export default function Painel({
               ))}
             </div>
             <button
+              onClick={() => setDividindo(true)}
+              className="rounded-lg border border-verde-800 bg-verde-100 px-4 py-2 text-sm font-semibold text-verde-950 shadow-sm hover:bg-verde-300/60"
+            >
+              ▦ Divisão
+            </button>
+            <button
               onClick={() => (editando ? sairDaEdicao() : setEditando(true))}
               aria-pressed={editando}
               className={`rounded-lg border px-4 py-2 text-sm font-semibold shadow-sm ${
@@ -402,6 +504,54 @@ export default function Painel({
             >
               + Admitir pacientes
             </button>
+          </div>
+          {/* Legenda da divisão dos leitos */}
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-verde-50 px-4 py-2 text-[12.5px] sm:px-6">
+            <span className="mr-1 text-[10.5px] font-bold tracking-wider text-verde-600">DIVISÃO</span>
+            {responsaveis.length === 0 ? (
+              <button onClick={() => setDividindo(true)} className="text-verde-700 underline-offset-2 hover:underline">
+                Nenhum responsável cadastrado — clique em ▦ Divisão para dividir os leitos
+              </button>
+            ) : (
+              <>
+                {responsaveis.map((r) => (
+                  <button
+                    key={r.id}
+                    onClick={() => setFiltroResp(filtroResp === r.id ? null : r.id)}
+                    aria-pressed={filtroResp === r.id}
+                    className={`inline-flex items-center gap-1.5 rounded-full border bg-white py-0.5 pr-2.5 pl-0.5 font-semibold ${
+                      filtroResp === r.id ? "border-verde-950 ring-2 ring-verde-300" : "border-slate-200 hover:border-slate-300"
+                    }`}
+                  >
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border-2 text-[9px] font-extrabold" style={estiloCor(r.cor)}>
+                      {iniciaisDe(r.nome)}
+                    </span>
+                    {r.nome}
+                    <span className="font-medium text-slate-500">{leitosDe(r.id)}</span>
+                  </button>
+                ))}
+                <button
+                  onClick={() => setFiltroResp(filtroResp === "sem" ? null : "sem")}
+                  aria-pressed={filtroResp === "sem"}
+                  className={`inline-flex items-center gap-1.5 rounded-full border bg-white py-0.5 pr-2.5 pl-0.5 font-semibold ${
+                    filtroResp === "sem" ? "border-verde-950 ring-2 ring-verde-300" : "border-slate-200 hover:border-slate-300"
+                  }`}
+                >
+                  <span className="h-5 w-5 rounded-full border-[1.5px] border-dashed border-slate-400" />
+                  Sem responsável
+                  <span className="font-medium text-slate-500">{leitosSemResp}</span>
+                </button>
+                <span className="ml-auto text-xs text-verde-600">
+                  {filtroResp ? (
+                    <button onClick={() => setFiltroResp(null)} className="font-semibold underline-offset-2 hover:underline">
+                      ✕ mostrar todos
+                    </button>
+                  ) : (
+                    "clique num nome para ver só os leitos dele"
+                  )}
+                </span>
+              </>
+            )}
           </div>
           {editando && (
             <div className="flex flex-wrap items-center gap-3 border-t border-verde-300 bg-verde-100 px-4 py-2.5 text-sm sm:px-6">
@@ -500,9 +650,26 @@ export default function Painel({
                         aria-label={`Selecionar leito ${p.leito}`}
                       />
                     )}
-                    <span className="flex h-10 w-fit min-w-12 items-center justify-center rounded-lg border border-verde-300 bg-verde-50 px-2 text-sm font-bold text-verde-800">
-                      {p.leito}
-                    </span>
+                    {(() => {
+                      const r = respPorId.get(divisao[p.leito] ?? "");
+                      return r ? (
+                        <span
+                          className="flex h-11 w-fit min-w-16 flex-col items-center justify-center rounded-lg border-2 px-2 text-sm leading-none font-extrabold"
+                          style={estiloCor(r.cor)}
+                          title={`Responsável: ${r.nome}`}
+                        >
+                          {p.leito}
+                          <span className="mt-1 max-w-16 truncate text-[9.5px] font-bold uppercase">{primeiroNome(r.nome)}</span>
+                        </span>
+                      ) : (
+                        <span
+                          className="flex h-11 w-fit min-w-16 items-center justify-center rounded-lg border-[1.5px] border-dashed border-slate-400 bg-white px-2 text-sm font-bold text-slate-600"
+                          title="Sem responsável"
+                        >
+                          {p.leito}
+                        </span>
+                      );
+                    })()}
                   </span>
                   <div className="min-w-0">
                     <p className="flex items-center gap-2 font-semibold uppercase text-verde-950" title={p.nome}>
@@ -564,6 +731,19 @@ export default function Painel({
           aoSalvar={salvarAlta}
           aoLimpar={limparRascunho}
           aoDarAlta={darAlta}
+        />
+      )}
+
+      {dividindo && (
+        <ModalDivisao
+          leitos={leitosOcupados}
+          responsaveis={responsaveis}
+          divisao={divisao}
+          aoFechar={() => setDividindo(false)}
+          aoAdicionar={adicionarResponsavel}
+          aoRemover={removerResponsavel}
+          aoAtribuir={atribuirLeitos}
+          aoLimpar={limparDivisao}
         />
       )}
 

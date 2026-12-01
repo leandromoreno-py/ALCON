@@ -9,6 +9,7 @@ Stack: **Next.js 16** (Vercel) + **Supabase** (banco + login) + **GitHub**.
 - Topo com o título **ALCON** e a barra de comandos (hoje: *Admitir pacientes*; novos botões entram em `src/components/Painel.tsx`, no bloco "Barra de comandos").
 - Upload de `.txt` com 3 colunas — **Leito, Prontuário, Nome** — com pré-visualização antes de admitir.
 - **Controle de papéis** por paciente: INTERNADO (evolução, prescrição) ou ALTA (evolução, papéis de alta, sumário do cardex), cada papel Pendente / Impresso / Finalizado / Outro, compartilhado ao vivo e reiniciado à meia-noite (Fortaleza).
+- **Divisão dos leitos** entre os usuários (botão ▦ Divisão): cada usuário com uma cor; o leito aparece na cor do responsável e a legenda do cabeçalho filtra por pessoa. A divisão fica no leito e só é apagada em "Limpar divisão".
 - Quadro de pacientes ordenado por leito, com busca e filtros (alta pendente / documentos emitidos).
 - **Gerador de alta** no popup de cada paciente: tipo de internação, condições, Hb, alergia à dipirona, planejamento familiar e puerpério geram automaticamente os documentos (receituário, Noripurum, licença-maternidade, atestado 14 dias, histopatológico, TOTG, penicilina, MRPA, mapa de glicemia, canhoto HUMI, encaminhamentos).
 - Medicamentos editáveis, folha à parte e receituário livre. Na pré-visualização, qualquer texto da folha pode ser editado antes de imprimir.
@@ -32,7 +33,7 @@ O **prontuário** identifica o paciente: reenviar o arquivo atualiza leito e nom
 ## Como colocar no ar (≈15 min)
 
 ### 1. Supabase
-No **SQL Editor**, rode em ordem `0001_pacientes.sql`, `0002_alta.sql`, `0003_acesso_livre.sql` e `0004_controle_papeis.sql` (já aplicados no projeto ALCON).
+No **SQL Editor**, rode em ordem `0001_pacientes.sql`, `0002_alta.sql`, `0003_acesso_livre.sql` `0004_controle_papeis.sql` e `0005_divisao.sql` (já aplicados no projeto ALCON).
 
 ### 2. Publicação (GitHub Pages)
 O site é estático e publicado pelo GitHub Actions (`.github/workflows/pages.yml`) a cada push na `main`:
