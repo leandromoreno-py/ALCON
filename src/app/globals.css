@@ -74,6 +74,19 @@ body {
 .doc-orient { font-family: "Times New Roman", serif; font-size: 7.5pt; line-height: 1.25; margin: 8px 0; outline: none; flex: 1; }
 .doc-orient p { margin-bottom: 2px; }
 
+/* Formulário de página inteira (controle especial): sem margens, desenhado em pt sobre a A4 */
+.doc-via.doc-via-cheia { padding: 0; }
+.rce { position: relative; width: 595.3pt; height: 841.9pt; zoom: 0.72727; font-family: Calibri, Carlito, Arial, sans-serif; font-size: 10pt; color: #000; line-height: 1.25; }
+.rce-h { position: absolute; height: 0; border-top: 1pt solid #000; }
+.rce-v { position: absolute; width: 0; border-left: 1.2pt solid #000; }
+.rce-t { position: absolute; white-space: nowrap; }
+.rce-img { position: absolute; max-width: none; }
+.rce-box { position: absolute; border: 1pt solid #000; border-radius: 22pt; }
+.rce-cx { position: absolute; border: 1pt solid #000; }
+.rce-valor { position: absolute; white-space: nowrap; overflow: hidden; outline: none; font-family: Arial, Helvetica, sans-serif; }
+.rce-presc { position: absolute; left: 0; right: 0; outline: none; font-family: Arial, Helvetica, sans-serif; }
+.rce-presc p { margin-top: 0; margin-bottom: 0; }
+
 /* Pré-visualização na tela: páginas lado a lado, com a caixa "imprimir" no topo */
 .doc-preview { display: flex; flex-wrap: wrap; gap: 28px 24px; justify-content: center; }
 .doc-pagina { display: flex; flex-direction: column; gap: 8px; }

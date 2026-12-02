@@ -45,6 +45,28 @@ export default function Painel({
   /** id do responsável, "sem" (sem responsável) ou null (todos) */
   const [filtroResp, setFiltroResp] = useState<string | null>(null);
   const [menuAberto, setMenuAberto] = useState(false);
+  // Layout de celular (página inteira e popup). Preferência guardada no aparelho; sem preferência, segue a largura da tela.
+  const [celular, setCelular] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      let pref: string | null = null;
+      try {
+        pref = localStorage.getItem("alcon-celular");
+      } catch {}
+      setCelular(pref !== null ? pref === "1" : window.innerWidth < 768);
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+  function alternarCelular() {
+    setCelular((c) => {
+      try {
+        localStorage.setItem("alcon-celular", c ? "0" : "1");
+      } catch {}
+      return !c;
+    });
+  }
+  /** Escolhe as classes do layout normal (responsivo) ou do layout de celular. */
+  const L = (normal: string, cel: string) => (celular ? cel : normal);
   // Data de hoje (Fortaleza): à meia-noite os papéis voltam a "Pendente"
   const [hoje, setHoje] = useState(hojeFortaleza);
   useEffect(() => {
@@ -215,7 +237,7 @@ export default function Painel({
       const { error } = await createClient().from("pacientes").update(mudancas).eq("id", p.id);
       if (error) throw error;
     }
-    const local = { ...mudancas, tem_rascunho: rascunho ? p.prontuario : null };
+    const local = { ...mudancas, tem_rascunho: rascunho ? p.prontuario : null, destaques: rascunho?.destaques ?? null };
     delete (local as Record<string, unknown>).alta_dados;
     setPacientes((lista) => lista.map((x) => (x.id === p.id ? { ...x, ...local } : x)));
   }
@@ -381,7 +403,7 @@ export default function Painel({
     <div className="flex min-h-screen">
       {/* ================= Barra lateral ================= */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-verde-900 text-white transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-verde-900 text-white transition-transform ${L("lg:sticky lg:top-0 lg:h-screen lg:translate-x-0", "")} ${
           menuAberto ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -393,10 +415,16 @@ export default function Painel({
           </div>
         </div>
         <nav className="flex-1 space-y-1 px-3">
-          <a className="flex items-center justify-between rounded-lg bg-verde-700 px-3 py-2.5 text-sm font-semibold shadow-inner">
+          <button
+            onClick={() => {
+              setFiltro("todas");
+              setMenuAberto(false);
+            }}
+            className="flex w-full items-center justify-between rounded-lg bg-verde-700 px-3 py-2.5 text-left text-sm font-semibold shadow-inner"
+          >
             Quadro de pacientes
             <span className="rounded-full bg-white/15 px-2 text-xs">{pacientes.length}</span>
-          </a>
+          </button>
           <button
             onClick={() => {
               setFiltro("pendentes");
@@ -441,13 +469,13 @@ export default function Painel({
           </div>
         </div>
       </aside>
-      {menuAberto && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setMenuAberto(false)} />}
+      {menuAberto && <div className={`fixed inset-0 z-30 bg-black/40 ${L("lg:hidden", "")}`} onClick={() => setMenuAberto(false)} />}
 
       {/* ================= Conteúdo ================= */}
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
-          <div className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
-            <button onClick={() => setMenuAberto(true)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 lg:hidden" aria-label="Menu">
+          <div className={`flex flex-wrap items-center ${L("gap-3 px-4 py-3 sm:px-6", "gap-2 px-3 py-2.5")}`}>
+            <button onClick={() => setMenuAberto(true)} className={`rounded-lg border border-slate-200 px-2.5 py-1.5 ${L("lg:hidden", "")}`} aria-label="Menu">
               ☰
             </button>
             <div className="mr-2">
@@ -462,11 +490,11 @@ export default function Painel({
               placeholder="Buscar por nome, leito ou prontuário…"
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
-              className="inp order-last basis-full md:order-none md:w-auto md:min-w-32 md:flex-1 md:basis-0"
+              className={`inp order-last basis-full ${L("md:order-none md:w-auto md:min-w-32 md:flex-1 md:basis-0", "")}`}
             />
 
             {/* Barra de comandos — novos comandos entram aqui */}
-            <div className="flex overflow-hidden rounded-lg border border-slate-200 text-sm">
+            <div className={`${L("flex", "hidden")} overflow-hidden rounded-lg border border-slate-200 text-sm`}>
               {(
                 [
                   ["todas", "Todas", pacientes.length],
@@ -484,8 +512,16 @@ export default function Painel({
               ))}
             </div>
             <button
+              onClick={alternarCelular}
+              aria-pressed={celular}
+              title={celular ? "Voltar ao layout de computador" : "Layout para celular"}
+              className={`rounded-lg px-2 py-1.5 text-base leading-none ${celular ? "ml-auto bg-verde-100 text-verde-900" : "text-slate-400 hover:bg-slate-100 hover:text-slate-600"}`}
+            >
+              {celular ? "🖥" : "📱"}
+            </button>
+            <button
               onClick={() => setDividindo(true)}
-              className="rounded-lg border border-verde-800 bg-verde-100 px-4 py-2 text-sm font-semibold text-verde-950 shadow-sm hover:bg-verde-300/60"
+              className={`rounded-lg border border-verde-800 bg-verde-100 text-sm font-semibold text-verde-950 shadow-sm hover:bg-verde-300/60 ${L("px-4 py-2", "px-2.5 py-1.5")}`}
             >
               ▦ Divisão
             </button>
@@ -496,17 +532,17 @@ export default function Painel({
                 editando ? "border-verde-800 bg-verde-100 text-verde-950" : "border-verde-300 bg-white text-verde-800 hover:bg-verde-50"
               }`}
             >
-              {editando ? "✓ Concluir" : "✎ Edição"}
+              {editando ? "✓ Concluir" : celular ? "✎" : "✎ Edição"}
             </button>
             <button
               onClick={() => setAdmitindo(true)}
               className="rounded-lg bg-verde-900 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-verde-800"
             >
-              + Admitir pacientes
+              {celular ? "+ Admitir" : "+ Admitir pacientes"}
             </button>
           </div>
           {/* Legenda da divisão dos leitos */}
-          <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-verde-50 px-4 py-2 text-[12.5px] sm:px-6">
+          <div className={`flex items-center gap-2 border-t border-slate-200 bg-verde-50 py-2 text-[12.5px] ${L("flex-wrap px-4 sm:px-6", "flex-nowrap overflow-x-auto px-3 whitespace-nowrap")}`}>
             <span className="mr-1 text-[10.5px] font-bold tracking-wider text-verde-600">DIVISÃO</span>
             {responsaveis.length === 0 ? (
               <button onClick={() => setDividindo(true)} className="text-verde-700 underline-offset-2 hover:underline">
@@ -598,7 +634,7 @@ export default function Painel({
           )}
         </header>
 
-        <main className="px-4 py-5 sm:px-6">
+        <main className={L("px-4 py-5 sm:px-6", "px-2 py-3")}>
           {mensagem && (
             <div
               className={`mb-4 flex items-start justify-between gap-4 rounded-lg px-4 py-3 text-sm ${
@@ -622,7 +658,7 @@ export default function Painel({
             </div>
           ) : (
             <div className="rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,42,29,0.05)]">
-              <div className={`hidden gap-x-4 rounded-t-2xl border-b border-slate-200 bg-slate-50/80 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 md:grid ${GRADE}`}>
+              <div className={`hidden gap-x-4 rounded-t-2xl border-b border-slate-200 bg-slate-50/80 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 ${L("md:grid", "")} ${GRADE}`}>
                 <span>Leito</span>
                 <span>Paciente</span>
                 <span className="hidden min-[112rem]:block">Controle · situação e papéis</span>
@@ -635,7 +671,7 @@ export default function Painel({
                 <div
                   key={p.id}
                   onClick={() => (editando ? alternarMarcado(p.id) : setSelecionado(p))}
-                  className={`group relative grid cursor-pointer grid-flow-row-dense items-center gap-x-4 gap-y-2.5 border-b border-slate-100 px-5 py-3.5 transition last:rounded-b-2xl last:border-b-0 hover:bg-verde-50/60 ${GRADE} ${
+                  className={`group relative grid cursor-pointer grid-flow-row-dense items-center gap-x-4 gap-y-2.5 border-b border-slate-100 px-5 py-3.5 transition last:rounded-b-2xl last:border-b-0 hover:bg-verde-50/60 ${L(GRADE, "grid-cols-[96px_minmax(0,1fr)] px-3")} ${
                     editando && marcados.has(p.id) ? "bg-verde-100/70" : ""
                   } ${todosFinalizados(p.controle, hoje) ? "" : "before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-amber-400"}`}
                 >
@@ -676,22 +712,31 @@ export default function Painel({
                       {/^RN\b/.test(p.nome) && (
                         <span className="shrink-0 rounded bg-pink-100 px-1.5 py-0.5 text-[10px] font-bold text-pink-700">RN</span>
                       )}
-                      <span className="truncate">{p.nome.replace(/^RN\s+/, "")}</span>
+                      <span className={L("truncate", "line-clamp-2")}>{p.nome.replace(/^RN\s+/, "")}</span>
                     </p>
-                    <p className="text-xs text-slate-500 md:hidden">
+                    {p.destaques && p.destaques.length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {p.destaques.map((d) => (
+                          <span key={d.uid} className="rounded border-[1.5px] px-1.5 text-[10.5px] leading-4 font-extrabold" style={estiloCor(d.cor)}>
+                            {d.texto}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <p className={`text-xs text-slate-500 ${L("md:hidden", "")}`}>
                       Pront. {p.prontuario}
                       {p.data_internacao ? ` · int. ${isoParaBr(p.data_internacao)}` : ""}
                     </p>
                   </div>
                   {/* Controle: na 2ª faixa em telas menores, na mesma linha em telas largas */}
-                  <div className="col-span-full md:col-span-4 md:col-start-2 min-[112rem]:col-span-1 min-[112rem]:col-start-auto">
+                  <div className={L("col-span-full md:col-span-4 md:col-start-2 min-[112rem]:col-span-1 min-[112rem]:col-start-auto", "col-span-full")}>
                     <ControlePapeis controle={p.controle} hoje={hoje} desativado={editando} aoMudar={(m) => mudarControle(p, m)} />
                   </div>
-                  <span className="hidden leading-tight md:block">
+                  <span className={`hidden leading-tight ${L("md:block", "")}`}>
                     <span className="block font-mono text-sm text-slate-700">{p.prontuario}</span>
                     <span className="block text-xs text-slate-500">{isoParaBr(p.data_internacao) || "—"}</span>
                   </span>
-                  <span className="col-start-2 md:col-start-auto">
+                  <span className={L("col-start-2 md:col-start-auto", "col-start-2")}>
                     {p.alta_emitida_em ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-verde-100 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-verde-800 ring-1 ring-verde-300">
                         ✓ Emitidos {new Date(p.alta_emitida_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
@@ -706,7 +751,7 @@ export default function Painel({
                       </span>
                     )}
                   </span>
-                  <span className="hidden justify-end md:flex">
+                  <span className={`hidden justify-end ${L("md:flex", "")}`}>
                     <span className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium whitespace-nowrap text-verde-800 shadow-sm group-hover:border-verde-600 group-hover:bg-verde-900 group-hover:text-white">
                       {editando ? (marcados.has(p.id) ? "Selecionada" : "Selecionar") : p.alta_emitida_em ? "Reabrir" : "Gerar alta"}
                     </span>
@@ -723,6 +768,7 @@ export default function Painel({
 
       {selecionado && (
         <ModalAlta
+          celular={celular}
           key={selecionado.id}
           paciente={selecionado}
           aoFechar={() => setSelecionado(null)}

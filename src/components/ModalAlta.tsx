@@ -31,7 +31,8 @@ import {
 } from "@/lib/alta/tipos";
 import type { Paciente } from "@/lib/types";
 import { situacaoDe } from "@/lib/controle";
-import type { FolhaParte } from "@/lib/alta/tipos";
+import type { Destaque, FolhaParte } from "@/lib/alta/tipos";
+import { CORES, estiloCor } from "@/lib/divisao";
 
 type Props = {
   paciente: Paciente;
@@ -45,6 +46,8 @@ type Props = {
   /** Apaga o rascunho da nuvem. */
   aoLimpar: (p: Paciente) => Promise<void>;
   aoDarAlta: (p: Paciente) => Promise<void>;
+  /** Layout para celular (escolhido no cabeçalho da página principal) */
+  celular?: boolean;
 };
 
 export type Rascunho = FormAlta & {
@@ -55,7 +58,7 @@ export type Rascunho = FormAlta & {
 
 type Status = "carregando" | "vazio" | "salvando" | "salvo" | "erro";
 
-export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRascunho, aoSalvar, aoLimpar, aoDarAlta }: Props) {
+export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRascunho, aoSalvar, aoLimpar, aoDarAlta, celular = false }: Props) {
   const base = useMemo(
     () =>
       formInicial({
@@ -70,23 +73,7 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
   const [etapa, setEtapa] = useState<"evolucao" | "form" | "preview">(() =>
     situacaoDe(paciente.controle) === "alta" ? "form" : "evolucao"
   );
-  // Modo celular: resumo dos documentos recolhido e páginas menores (preferência guardada no aparelho)
-  const [celular, setCelular] = useState<boolean>(() => {
-    try {
-      const salvo = localStorage.getItem("alcon-celular");
-      if (salvo !== null) return salvo === "1";
-    } catch {}
-    return typeof window !== "undefined" && window.innerWidth < 1024;
-  });
   const [resumoAberto, setResumoAberto] = useState(false);
-  function alternarCelular() {
-    setCelular((c) => {
-      try {
-        localStorage.setItem("alcon-celular", c ? "0" : "1");
-      } catch {}
-      return !c;
-    });
-  }
   const [confirmandoAlta, setConfirmandoAlta] = useState(false);
   const [confirmandoLimpar, setConfirmandoLimpar] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -264,8 +251,9 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
     setEdicoesAbertas({});
     // A evolução não faz parte da alta: é mantida (e salva de novo, se houver texto)
     const evolucao = form.evolucao;
-    pularAutosave.current = !evolucao.trim();
-    setForm({ ...base, evolucao });
+    const destaques = form.destaques;
+    pularAutosave.current = !evolucao.trim() && destaques.length === 0;
+    setForm({ ...base, evolucao, destaques });
     setEtapa("form");
     setConfirmandoLimpar(false);
     try {
@@ -350,20 +338,15 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
             3 · {celular ? "Docs" : "Documentos"} ({docs.length})
           </button>
         </div>
-        <button
-          onClick={alternarCelular}
-          aria-pressed={celular}
-          title={celular ? "Voltar à visualização de computador" : "Visualização para celular"}
-          className={`rounded-md px-1.5 py-1 text-base leading-none ${celular ? "bg-verde-100 text-verde-900" : "text-slate-400 hover:bg-slate-100 hover:text-slate-600"}`}
-        >
-          {celular ? "🖥" : "📱"}
-        </button>
       </div>
     </div>
   );
 
   return (
     <Modal aberto aoFechar={aoFechar} titulo={titulo} largura="max-w-[1200px]" altura={celular ? "h-[96vh]" : "h-[92vh]"} semPadding>
+      <div className="flex h-full flex-col">
+      <BarraDestaques destaques={form.destaques} desativado={status === "carregando"} aoMudar={(v) => set("destaques", v)} />
+      <div className="min-h-0 flex-1">
       {etapa === "evolucao" ? (
         <div className="flex h-full flex-col gap-2 p-4 sm:p-6">
           <div className="flex items-baseline justify-between gap-3">
@@ -512,7 +495,7 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
                 </div>
               </div>
 
-              <label className="mb-3 flex w-fit cursor-pointer items-center gap-2 text-sm text-slate-700">
+              <label className="mb-3 inline-flex w-fit cursor-pointer items-center gap-2 text-sm text-slate-700">
                 <input
                   type="checkbox"
                   className="accent-verde-700"
@@ -525,6 +508,10 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
                   }
                 />
                 Incluir ibuprofeno (AINE)
+              </label>
+              <label className="mb-3 ml-5 inline-flex w-fit cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" className="accent-verde-700" checked={form.sinaisAlarme} onChange={(e) => set("sinaisAlarme", e.target.checked)} />
+                Orientações de alta – sinais de alarme
               </label>
 
               <EditorItens itens={form.receita} aoMudar={(v) => set("receita", v)} />
@@ -588,6 +575,16 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
                 botao="+ Novo receituário de antibiótico"
                 lista={form.antibioticos}
                 aoMudar={(v) => set("antibioticos", v)}
+              />
+
+              {/* ===== Controle especial: formulário oficial em 2 vias ===== */}
+              <ListaReceituarios
+                titulo="Receituário de controle especial"
+                dica="formulário oficial (FOR.GAS.795), sai em 2 folhas idênticas"
+                rotulo="Controle especial"
+                botao="+ Novo receituário de controle especial"
+                lista={form.controleEspecial}
+                aoMudar={(v) => set("controleEspecial", v)}
               />
             </Secao>
 
@@ -738,11 +735,11 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
             {aviso && <p className="text-sm text-red-700">{aviso}</p>}
             <span className="ml-auto flex items-center gap-1 text-sm text-slate-600">
               <b className="text-verde-950">{paginasNoPdf}</b> de {itensPreview.length} página(s) no PDF ·
-              <button onClick={() => mostrarTodas(true)} className="rounded px-1.5 py-0.5 text-verde-800 hover:bg-verde-50">
+              <button onClick={() => mostrarTodas(true)} className="rounded px-1.5 py-0.5 font-bold text-verde-700 hover:bg-verde-50">
                 todas
               </button>
               /
-              <button onClick={() => mostrarTodas(false)} className="rounded px-1.5 py-0.5 text-verde-800 hover:bg-verde-50">
+              <button onClick={() => mostrarTodas(false)} className="rounded px-1.5 py-0.5 font-bold text-verde-700 hover:bg-verde-50">
                 nenhuma
               </button>
             </span>
@@ -770,6 +767,8 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
           </div>
         </div>
       )}
+      </div>
+      </div>
     </Modal>
   );
 }
@@ -785,6 +784,84 @@ function Secao({ titulo, dica, children }: { titulo: string; dica?: string; chil
       </h3>
       {children}
     </section>
+  );
+}
+
+const SUGESTOES_DESTAQUE = ["HPP", "HAC", "DIU", "Implanon", "PC", "Rafia"];
+
+/** Destaques curtos da paciente (ex.: HPP, DIU), com cor — aparecem também no quadro. */
+function BarraDestaques({ destaques, aoMudar, desativado }: { destaques: Destaque[]; aoMudar: (v: Destaque[]) => void; desativado?: boolean }) {
+  const [texto, setTexto] = useState("");
+  const usadas = new Set(destaques.map((d) => d.cor));
+  const [cor, setCor] = useState<string | null>(null);
+  const corAtual = cor ?? CORES.find((c) => !usadas.has(c)) ?? CORES[destaques.length % CORES.length];
+  const existentes = new Set(destaques.map((d) => d.texto.toLowerCase()));
+
+  function adicionar(t: string) {
+    const v = t.trim().slice(0, 24);
+    if (!v || existentes.has(v.toLowerCase())) return;
+    aoMudar([...destaques, { uid: novoUid(), texto: v, cor: corAtual }]);
+    setTexto("");
+    setCor(null);
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-verde-50 px-4 py-2 sm:px-6">
+      <span className="mr-1 text-[10.5px] font-extrabold tracking-wider text-verde-700">DESTAQUES</span>
+      {destaques.map((d) => (
+        <span key={d.uid} className="inline-flex items-center gap-1 rounded-md border-2 py-0.5 pr-1 pl-2 text-xs font-extrabold" style={estiloCor(d.cor)}>
+          {d.texto}
+          <button
+            type="button"
+            disabled={desativado}
+            onClick={() => aoMudar(destaques.filter((x) => x.uid !== d.uid))}
+            className="rounded px-1 opacity-60 hover:opacity-100"
+            aria-label={`Remover ${d.texto}`}
+          >
+            ✕
+          </button>
+        </span>
+      ))}
+      <form
+        className="flex items-center gap-1"
+        onSubmit={(e) => {
+          e.preventDefault();
+          adicionar(texto);
+        }}
+      >
+        <input
+          value={texto}
+          disabled={desativado}
+          onChange={(e) => setTexto(e.target.value)}
+          maxLength={24}
+          placeholder="+ destaque (ex.: HPP)"
+          className="inp !w-36 !py-1 text-xs"
+        />
+        <span className="flex gap-0.5">
+          {CORES.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setCor(c)}
+              title={c}
+              className={`h-3.5 w-3.5 rounded-full ${corAtual === c ? "ring-2 ring-verde-950 ring-offset-1" : ""}`}
+              style={{ backgroundColor: c }}
+            />
+          ))}
+        </span>
+      </form>
+      {SUGESTOES_DESTAQUE.filter((s) => !existentes.has(s.toLowerCase())).map((s) => (
+        <button
+          key={s}
+          type="button"
+          disabled={desativado}
+          onClick={() => adicionar(s)}
+          className="rounded-md border border-dashed border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 hover:border-verde-600 hover:text-verde-800"
+        >
+          + {s}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -847,7 +924,7 @@ function ListaReceituarios({
 
 function SubTitulo({ titulo, dica }: { titulo: string; dica?: string }) {
   return (
-    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+    <p className="mb-2 text-xs font-extrabold uppercase tracking-wide text-verde-700">
       {titulo}
       {dica && <span className="ml-1 font-normal normal-case tracking-normal text-slate-400">— {dica}</span>}
     </p>

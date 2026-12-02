@@ -54,10 +54,17 @@ export type FormAlta = {
   livres: ReceituarioLivre[];
   /** Antibióticos: cada receituário sai em 2 vias */
   antibioticos: FolhaParte[];
+  /** Receituário de controle especial (formulário FOR.GAS.795): 2 vias */
+  controleEspecial: FolhaParte[];
+  /** Orientações de alta – sinais de alarme (padrão: sim) */
+  sinaisAlarme: boolean;
+  /** Destaques curtos da paciente (ex.: HPP, DIU) */
+  destaques: Destaque[];
   /** Evolução do dia (texto livre, só para editar e consultar) */
   evolucao: string;
 };
 
+export type Destaque = { uid: string; texto: string; cor: string };
 export type FolhaParte = { uid: string; via: string; itens: ItemReceita[] };
 export type ReceituarioLivre = { uid: string; titulo: string; texto: string };
 

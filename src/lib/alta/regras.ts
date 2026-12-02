@@ -70,6 +70,9 @@ export function formInicial(p: {
     rafia: null,
     folhasParte: [],
     antibioticos: [],
+    controleEspecial: [],
+    sinaisAlarme: true,
+    destaques: [],
     evolucao: "",
     planejamento: [],
     puerperio: "ubs",
@@ -103,6 +106,9 @@ export function migrarForm(base: FormAlta, salvo: Record<string, unknown> | null
   delete f.receituarioLivre;
   delete f.dataParto;
   if (!Array.isArray(f.antibioticos)) f.antibioticos = [];
+  if (!Array.isArray(f.controleEspecial)) f.controleEspecial = [];
+  if (typeof f.sinaisAlarme !== "boolean") f.sinaisAlarme = true;
+  if (!Array.isArray(f.destaques)) f.destaques = [];
   if (typeof f.evolucao !== "string") f.evolucao = "";
   if (f.rafia === undefined) f.rafia = null;
   // "DIU" antigo virou "DIU no HUMI"
@@ -132,6 +138,7 @@ export type Documento =
       fecho?: string;
     }
   | { kind: "canhoto"; id: string; rotulo: string }
+  | { kind: "controle"; id: string; rotulo: string; via: string; itens: ItemImpresso[] }
   | { kind: "mrpa"; id: string; rotulo: string }
   | { kind: "glicemia"; id: string; rotulo: string };
 
@@ -168,6 +175,29 @@ const ENCAMINHAMENTO_UBS = receita("puerperio-ubs", "Encaminhamento UBS (puerpé
   destaque("ENCAMINHO À UNIDADE BÁSICA DE SAÚDE (UBS) DE REFERÊNCIA PARA ACOMPANHAMENTO PUERPERAL, CONFORME AGENDAMENTO PRÉVIO."),
 ]);
 
+/** Solicitação de β-HCG (acompanha as duas opções de DIU). */
+const SOLICITACAO_BHCG = receita("bhcg", "Solicitação de β-HCG", [
+  { t: "p", texto: "SOLICITAÇÃO", negrito: true, centro: true },
+  { t: "espaco" },
+  destaque("SOLICITO DOSAGEM SÉRICA DE BETA-HCG"),
+  { t: "p", texto: "(Realizar dois dias antes do ambulatório para colocação de DIU)", italico: true, centro: true },
+]);
+
+/** Para todas as pacientes (pode ser desmarcado no formulário). */
+const SINAIS_ALARME = receita("sinais-alarme", "Orientações de alta – sinais de alarme", [
+  { t: "via", texto: "ORIENTAÇÕES DE ALTA - SINAIS DE ALARME" },
+  { t: "p", texto: "Retorno imediato ao pronto-atendimento obstétrico do HUMI em caso de:" },
+  {
+    t: "lista",
+    itens: [
+      "Febre (temperatura ≥ 37,8 °C);",
+      "Dor intensa, edema importante ou secreção purulenta na rafia perineal;",
+      "Sangramento vaginal aumentado;",
+      "Lóquios com odor fétido.",
+    ],
+  },
+]);
+
 /** Parto normal com rafia: orientações de higiene. */
 const ORIENTACOES_RAFIA = receita("orientacoes-rafia", "Orientações de alta (rafia)", [
   { t: "p", texto: "ORIENTAÇÕES DE ALTA HOSPITALAR", negrito: true, centro: true },
@@ -191,6 +221,7 @@ const PLANEJAMENTO: Record<Planejamento, Documento[]> = {
       destaque("ENCAMINHO AO AMBULATÓRIO DE DIU DO HUMI"),
       { t: "lista", itens: ["TRAZER EXAME DE BETA-HCG NO MOMENTO DA CONSULTA."] },
     ]),
+    SOLICITACAO_BHCG,
     ENCAMINHAMENTO_UBS,
   ],
   diu_ubs: [
@@ -199,6 +230,7 @@ const PLANEJAMENTO: Record<Planejamento, Documento[]> = {
       destaque("ENCAMINHO AO AMBULATÓRIO DE DIU NA UNIDADE BÁSICA DE REFERÊNCIA"),
       { t: "lista", itens: ["LEVAR EXAME DE BETA-HCG NO MOMENTO DA CONSULTA."] },
     ]),
+    SOLICITACAO_BHCG,
     ENCAMINHAMENTO_UBS,
   ],
   implanon: [
@@ -281,6 +313,9 @@ export function gerarDocumentos(f: FormAlta): Documento[] {
     docs.push(receita("receita", "Receituário de alta", [{ t: "via", texto: "USO ORAL" }, { t: "itens", itens: itens.map(limpa) }]));
   }
 
+  // 1b. Orientações de alta – sinais de alarme (todas as pacientes, por padrão)
+  if (f.sinaisAlarme) docs.push(SINAIS_ALARME);
+
   // 2. Noripurum (Hb < 9)
   if (f.hb === "menor9") {
     docs.push(
@@ -318,6 +353,16 @@ export function gerarDocumentos(f: FormAlta): Documento[] {
       docs.push(
         receita(`antibiotico-${i}-${n}`, `Antibiótico · ${via} (${n}/2)`, [{ t: "via", texto: via }, { t: "itens", itens: itens.map(limpa) }])
       )
+    );
+  });
+
+  // 3c. Controle especial: formulário oficial, 2 folhas idênticas por receituário
+  f.controleEspecial.forEach((fp, i) => {
+    const itens = fp.itens.filter(preenchido);
+    if (!itens.length) return;
+    const via = (fp.via || "USO ORAL").toUpperCase();
+    [1, 2].forEach((n) =>
+      docs.push({ kind: "controle", id: `controle-${i}-${n}`, rotulo: `Controle especial · ${via} (${n}/2)`, via, itens: itens.map(limpa) })
     );
   });
 
