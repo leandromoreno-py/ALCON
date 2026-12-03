@@ -24,7 +24,7 @@ function MarcaView({ m, valor }: { m: Marca; valor: string }) {
 
   if (m.marcaSe !== undefined) {
     if (valor !== m.marcaSe) return null;
-    return <span style={{ ...base, left: `${m.x}pt`, fontSize: `${tam}pt` }}>X</span>;
+    return <span style={{ ...base, left: `${m.x}pt`, fontSize: `${tam}pt`, ...(m.w ? { width: `${m.w}pt`, textAlign: "center" } : {}) }}>X</span>;
   }
   if (!valor) return null;
 
@@ -34,7 +34,7 @@ function MarcaView({ m, valor }: { m: Marca; valor: string }) {
     return (
       <>
         {[p[1], p[2], p[3]].map((parte, i) => (
-          <span key={i} style={{ ...base, left: `${m.data![i]}pt`, fontSize: `${tam}pt` }}>
+          <span key={i} style={{ ...base, left: `${m.data![i]}pt`, fontSize: `${tam}pt`, ...(m.dataW ? { width: `${m.dataW[i]}pt`, textAlign: "center" } : {}) }}>
             {parte}
           </span>
         ))}
@@ -96,7 +96,7 @@ function MarcaView({ m, valor }: { m: Marca; valor: string }) {
 export function FolhaEQuali({ form, pagina, valores }: { form: Formulario; pagina: number; valores: Record<string, string> }) {
   const paisagem = form.orientacao === "paisagem";
   return (
-    <div className={`eq-pg ${paisagem ? "eq-paisagem" : ""}`}>
+    <div className={`eq-pg eq-${form.id} ${paisagem ? "eq-paisagem" : ""}`}>
       <img src={arquivo(`/equali/fundos/${form.id}-${pagina + 1}.png`)} alt="" className="eq-fundo" />
       {form.marcas
         .filter((m) => (m.pag ?? 0) === pagina)
