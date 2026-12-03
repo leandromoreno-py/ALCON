@@ -230,8 +230,11 @@ export const FORMULARIOS: Formulario[] = [
 export const FORM_POR_ID = Object.fromEntries(FORMULARIOS.map((f) => [f.id, f])) as Record<string, Formulario>;
 
 /** Dados guardados na paciente (coluna dados_extras). */
+/** Dados que vêm do quadro, mas podem ser corrigidos só para os documentos */
+export type CampoQuadro = "nome" | "prontuario" | "leito" | "internacao" | "idade";
+
 export type DadosExtras = {
-  paciente?: Partial<Record<CampoPaciente, string>>;
+  paciente?: Partial<Record<CampoPaciente | CampoQuadro, string>>;
   docs?: Record<string, Record<string, string>>;
 };
 

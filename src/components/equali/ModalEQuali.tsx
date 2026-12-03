@@ -15,6 +15,7 @@ import {
   semAcento,
   type CampoDoc,
   type CampoPaciente,
+  type CampoQuadro,
   type DadosExtras,
   type Formulario,
 } from "@/lib/equali/formularios";
@@ -107,7 +108,13 @@ export default function ModalEQuali({ pacientes, aoFechar, aoSalvar, celular }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extras]);
 
-  const setPac = (k: CampoPaciente, v: string) => setExtras((e) => ({ ...e, paciente: { ...(e.paciente ?? {}), [k]: v } }));
+  const desfazer = (k: CampoQuadro) =>
+    setExtras((e) => {
+      const pac = { ...(e.paciente ?? {}) };
+      delete pac[k];
+      return { ...e, paciente: pac };
+    });
+  const setPac = (k: CampoPaciente | CampoQuadro, v: string) => setExtras((e) => ({ ...e, paciente: { ...(e.paciente ?? {}), [k]: v } }));
   const setDoc = (doc: string, c: CampoDoc, v: string) => {
     if (c.lembrar) {
       try {
@@ -363,15 +370,30 @@ export default function ModalEQuali({ pacientes, aoFechar, aoSalvar, celular }: 
                 {aba === "paciente" ? (
                   <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
                     <Grupo>Do quadro</Grupo>
-                    <Auto rotulo="Nome do paciente" valor={paciente.nome} />
-                    <Auto rotulo="Prontuário" valor={paciente.prontuario} />
-                    <Auto rotulo="Leito" valor={paciente.leito} />
-                    <Auto rotulo="Data da internação" valor={isoParaBr(paciente.data_internacao) || "—"} />
+                    {(
+                      [
+                        ["nome", "Nome do paciente", paciente.nome],
+                        ["prontuario", "Prontuário", paciente.prontuario],
+                        ["leito", "Leito", paciente.leito],
+                        ["internacao", "Data da internação", isoParaBr(paciente.data_internacao)],
+                      ] as [CampoQuadro, string, string][]
+                    ).map(([k, r, orig]) => (
+                      <Auto key={k} rotulo={r} original={orig} editado={extras.paciente?.[k]} aoMudar={(v) => setPac(k, v)} aoDesfazer={() => desfazer(k)} />
+                    ))}
                     {camposPaciente.length > 0 && <Grupo>Pedidos pelos documentos escolhidos</Grupo>}
                     {camposPaciente.map((c) => (
                       <CampoPac key={c} campo={c} valor={extras.paciente?.[c] ?? ""} aoMudar={(v) => setPac(c, v)} />
                     ))}
-                    {camposPaciente.includes("nasc") && <Auto rotulo="Idade (calculada)" valor={idadeDe(extras.paciente?.nasc ?? "") || "—"} />}
+                    {camposPaciente.includes("nasc") && (
+                      <Auto
+                        rotulo="Idade"
+                        selo="CALCULADA"
+                        original={idadeDe(extras.paciente?.nasc ?? "")}
+                        editado={extras.paciente?.idade}
+                        aoMudar={(v) => setPac("idade", v)}
+                        aoDesfazer={() => desfazer("idade")}
+                      />
+                    )}
                   </div>
                 ) : (
                   (() => {
@@ -477,13 +499,49 @@ function Grupo({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Auto({ rotulo, valor }: { rotulo: string; valor: string }) {
+/** Campo importado (do quadro ou calculado), editável só para os documentos. */
+function Auto({
+  rotulo,
+  original,
+  editado,
+  aoMudar,
+  aoDesfazer,
+  selo = "QUADRO",
+}: {
+  rotulo: string;
+  original: string;
+  editado?: string;
+  aoMudar: (v: string) => void;
+  aoDesfazer: () => void;
+  selo?: string;
+}) {
+  const mudou = editado !== undefined && editado !== original;
   return (
     <label className="block">
       <span className="mb-1 block text-xs font-medium text-slate-500">{rotulo}</span>
-      <span className="flex items-center gap-2 rounded-lg border border-verde-300 bg-verde-50 px-3 py-2 text-sm">
-        <span className="truncate">{valor}</span>
-        <span className="ml-auto rounded bg-verde-100 px-1.5 text-[9.5px] font-extrabold text-verde-700">QUADRO</span>
+      <span
+        className={`flex items-center gap-2 rounded-lg border px-3 focus-within:ring-2 focus-within:ring-verde-300 ${
+          mudou ? "border-sky-400 bg-sky-50" : "border-verde-300 bg-verde-50"
+        }`}
+      >
+        <input
+          className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none"
+          value={editado ?? original}
+          placeholder="—"
+          onChange={(e) => aoMudar(e.target.value)}
+        />
+        {mudou ? (
+          <button
+            type="button"
+            onClick={aoDesfazer}
+            title={`Voltar ao valor original: ${original || "vazio"}`}
+            className="shrink-0 rounded bg-sky-100 px-1.5 text-[9.5px] font-extrabold text-sky-800 hover:bg-sky-200"
+          >
+            EDITADO ↺
+          </button>
+        ) : (
+          <span className="shrink-0 rounded bg-verde-100 px-1.5 text-[9.5px] font-extrabold text-verde-700">{selo}</span>
+        )}
       </span>
     </label>
   );
