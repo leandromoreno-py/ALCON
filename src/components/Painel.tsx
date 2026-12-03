@@ -10,6 +10,8 @@ import ModalAlta, { type Rascunho } from "./ModalAlta";
 import ModalImportacao from "./ModalImportacao";
 import ControlePapeis from "./ControlePapeis";
 import ModalDivisao from "./ModalDivisao";
+import ModalEQuali from "./equali/ModalEQuali";
+import type { DadosExtras } from "@/lib/equali/formularios";
 import { estiloCor, iniciais as iniciaisDe, primeiroNome, type Divisao, type Responsavel } from "@/lib/divisao";
 import { aplicarControle, hojeFortaleza, todosFinalizados, type Estado, type PapelId, type Situacao } from "@/lib/controle";
 import Relogio from "./Relogio";
@@ -17,7 +19,7 @@ import Relogio from "./Relogio";
 type Filtro = "todas" | "pendentes" | "emitidas" | "papeis";
 
 /** Ao sair da lista, a paciente perde também o rascunho e as edições salvas. */
-const SAIDA = () => ({ ativo: false, alta_em: new Date().toISOString(), alta_dados: null, alta_emitida_em: null, controle: null });
+const SAIDA = () => ({ ativo: false, alta_em: new Date().toISOString(), alta_dados: null, alta_emitida_em: null, controle: null, dados_extras: null });
 
 /** Colunas: celular (2) · tablet/notebook (5, controle na 2ª faixa) · tela larga (6, tudo numa faixa) */
 const GRADE =
@@ -43,6 +45,7 @@ export default function Painel({
   const [responsaveis, setResponsaveis] = useState<Responsavel[]>([]);
   const [divisao, setDivisao] = useState<Divisao>({});
   const [dividindo, setDividindo] = useState(false);
+  const [equali, setEquali] = useState(false);
   /** id do responsável, "sem" (sem responsável) ou null (todos) */
   const [filtroResp, setFiltroResp] = useState<string | null>(null);
   const [menuAberto, setMenuAberto] = useState(false);
@@ -223,6 +226,7 @@ export default function Painel({
           alta_dados: null,
           alta_emitida_em: null,
           controle: null,
+          dados_extras: null,
           admitido_em: agora,
         })),
         { onConflict: "prontuario" }
@@ -297,6 +301,15 @@ export default function Painel({
       return;
     }
     setPacientes((lista) => lista.map((x) => (x.id === p.id ? { ...x, controle: data } : x)));
+  }
+
+  /* ---------- E-Quali: dados extras da paciente ---------- */
+  async function salvarExtras(p: Paciente, extras: DadosExtras) {
+    if (!demo) {
+      const { error } = await createClient().from("pacientes").update({ dados_extras: extras }).eq("id", p.id);
+      if (error) throw error;
+    }
+    setPacientes((lista) => lista.map((x) => (x.id === p.id ? { ...x, dados_extras: extras } : x)));
   }
 
   /* ---------- Divisão ---------- */
@@ -477,6 +490,16 @@ export default function Painel({
           >
             Documentos emitidos
             <span className="text-xs text-verde-300">{emitidas}</span>
+          </button>
+          <p className="px-3 pt-4 pb-1 text-[10px] font-extrabold tracking-[0.12em] text-verde-600">DOCUMENTOS</p>
+          <button
+            onClick={() => {
+              setEquali(true);
+              setMenuAberto(false);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg bg-gradient-to-r from-amber-400 to-orange-400 px-3 py-2.5 text-left text-sm font-extrabold text-verde-950 shadow hover:brightness-105"
+          >
+            ⚡ E-Quali 2.0 turbo
           </button>
         </nav>
         <div className="flex items-center gap-3 border-t border-white/10 px-5 py-4">
@@ -800,6 +823,8 @@ export default function Painel({
           aoDarAlta={darAlta}
         />
       )}
+
+      {equali && <ModalEQuali pacientes={pacientes} aoFechar={() => setEquali(false)} aoSalvar={salvarExtras} celular={celular} />}
 
       {dividindo && (
         <ModalDivisao
