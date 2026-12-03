@@ -75,6 +75,8 @@ export type Formulario = {
   codigo: string;
   titulo: string;
   curto: string;
+  /** Fora de uso até chegar um modelo novo (não aparece como selecionável) */
+  emAjuste?: boolean;
   categoria: "Cirurgia" | "Internação" | "Exames";
   orientacao: Orientacao;
   paginas: number;
@@ -150,6 +152,7 @@ export const FORMULARIOS: Formulario[] = [
     codigo: "FOR.GAS.211",
     titulo: "Laudo AIH – autorização de internação hospitalar",
     curto: "AIH",
+    emAjuste: true,
     categoria: "Internação",
     orientacao: "retrato",
     paginas: 1,

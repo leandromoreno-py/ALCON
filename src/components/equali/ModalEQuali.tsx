@@ -63,7 +63,10 @@ export default function ModalEQuali({ pacientes, aoFechar, aoSalvar, celular }: 
     const okBusca = !q || q.split(/\s+/).every((t) => semAcento(`${f.titulo} ${f.codigo} ${f.busca}`).includes(t));
     return okBusca && (categoria === "Todos" || f.categoria === categoria);
   };
-  const alternarDoc = (id: string) => setSelecionados((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const alternarDoc = (id: string) => {
+    if (FORM_POR_ID[id]?.emAjuste) return;
+    setSelecionados((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  };
 
   /* ---------- Passo 2: paciente ---------- */
   const listaPac = useMemo(() => {
@@ -231,7 +234,9 @@ export default function ModalEQuali({ pacientes, aoFechar, aoSalvar, celular }: 
                       <button
                         key={f.id}
                         onClick={() => alternarDoc(f.id)}
-                        className={`relative rounded-xl border bg-white p-2 text-left transition ${
+                        disabled={f.emAjuste}
+                        title={f.emAjuste ? "Em ajuste: aguardando o modelo novo" : undefined}
+                        className={`relative rounded-xl border bg-white p-2 text-left transition disabled:cursor-not-allowed disabled:grayscale disabled:opacity-50 ${
                           sel ? "border-2 border-verde-800 shadow-[0_0_0_3px_#E3EED4]" : "border-slate-200 hover:border-verde-600"
                         } ${casa(f) ? "" : "opacity-35"}`}
                       >
@@ -251,6 +256,9 @@ export default function ModalEQuali({ pacientes, aoFechar, aoSalvar, celular }: 
                           {f.paginas} página{f.paginas > 1 ? "s" : ""}
                           {f.orientacao === "paisagem" ? " · paisagem" : ""}
                         </small>
+                        {f.emAjuste && (
+                          <span className="mt-1 block rounded bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-bold text-amber-800">Em ajuste — aguardando modelo novo</span>
+                        )}
                       </button>
                     );
                   })}
