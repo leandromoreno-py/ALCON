@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { compararLeito } from "@/lib/parsePacientes";
+import { compararListas } from "@/lib/comparar";
 import { brParaIso, isoParaBr } from "@/lib/alta/regras";
 import { COLUNAS_PACIENTE, type LinhaPaciente, type Paciente } from "@/lib/types";
 import ModalAlta, { type Rascunho } from "./ModalAlta";
@@ -160,62 +161,82 @@ export default function Painel({
       .sort((a, b) => compararLeito(a.leito, b.leito));
   }, [pacientes, busca, filtro, hoje, filtroResp, divisao, responsaveis]);
 
-  const prontuariosAtivos = useMemo(() => new Set(pacientes.map((p) => p.prontuario)), [pacientes]);
 
+  /**
+   * Admissão por comparação com a lista atual:
+   * - está nas duas (prontuário ou nome) → permanece, mantendo rascunho, evolução e papéis;
+   * - só na nova → admissão;
+   * - só na atual → alta (sai do quadro), se "substituir" estiver marcado.
+   */
   async function admitir(linhas: LinhaPaciente[], { substituir }: { substituir: boolean }) {
+    const { permanecem, admissoes, altas } = compararListas(pacientes, linhas);
+    const dadosDe = (l: LinhaPaciente) => ({
+      leito: l.leito,
+      prontuario: l.prontuario,
+      nome: l.nome,
+      ...(l.data_internacao ? { data_internacao: l.data_internacao } : {}),
+    });
+
     if (demo) {
       const agora = new Date().toISOString();
-      setPacientes((lista) => {
-        const mapa = new Map(lista.map((p) => [p.prontuario, p]));
-        for (const l of linhas) {
-          const ex = mapa.get(l.prontuario);
-          const dados = { leito: l.leito, nome: l.nome, ...(l.data_internacao ? { data_internacao: l.data_internacao } : {}) };
-          mapa.set(
-            l.prontuario,
-            ex
-              ? { ...ex, ...dados }
-              : { ...dados, prontuario: l.prontuario, id: l.prontuario, ativo: true, admitido_em: agora, atualizado_em: agora, data_internacao: l.data_internacao ?? null, alta_dados: null, alta_emitida_em: null }
-          );
-        }
-        const noArquivo = new Set(linhas.map((l) => l.prontuario));
-        return [...mapa.values()].filter((p) => !substituir || noArquivo.has(p.prontuario));
-      });
+      const atualizados = new Map(permanecem.map((x) => [x.atual.id, dadosDe(x.linha)]));
+      const saem = new Set(substituir ? altas.map((a) => a.id) : []);
+      setPacientes((lista) => [
+        ...lista.filter((p) => !saem.has(p.id)).map((p) => (atualizados.has(p.id) ? { ...p, ...atualizados.get(p.id)! } : p)),
+        ...admissoes.map((l) => ({
+          ...dadosDe(l),
+          id: l.prontuario,
+          ativo: true,
+          admitido_em: agora,
+          atualizado_em: agora,
+          data_internacao: l.data_internacao ?? null,
+          alta_emitida_em: null,
+        })),
+      ]);
+      altas.forEach((a) => substituir && rascunhosDemo.current.delete(a.id));
       setAdmitindo(false);
+      setMensagem({ tipo: "ok", texto: `${admissoes.length} admissão(ões) · ${permanecem.length} permanecem${substituir ? ` · ${altas.length} alta(s)` : ""}.` });
       return;
     }
+
     const supabase = createClient();
-    // Linhas com data de internação atualizam a data; sem data, a data já salva é mantida
-    const comData = linhas.filter((l) => l.data_internacao);
-    const semData = linhas.filter((l) => !l.data_internacao);
-    const lote = (ls: LinhaPaciente[], incluirData: boolean) =>
-      ls.map((l) => ({
-        leito: l.leito,
-        prontuario: l.prontuario,
-        nome: l.nome,
-        ativo: true,
-        alta_em: null,
-        ...(incluirData ? { data_internacao: l.data_internacao } : {}),
-      }));
-    let error = null;
-    if (comData.length) error = (await supabase.from("pacientes").upsert(lote(comData, true), { onConflict: "prontuario" })).error;
-    if (!error && semData.length) error = (await supabase.from("pacientes").upsert(lote(semData, false), { onConflict: "prontuario" })).error;
-    if (error) {
-      setMensagem({ tipo: "erro", texto: `Erro ao admitir: ${error.message}` });
-      return;
+    const erros: string[] = [];
+    // 1) Altas primeiro (libera prontuários/leitos)
+    if (substituir && altas.length) {
+      const { error } = await supabase.from("pacientes").update(SAIDA()).in("id", altas.map((a) => a.id));
+      if (error) erros.push(`altas: ${error.message}`);
     }
-    let altas = 0;
-    if (substituir) {
-      const noArquivo = new Set(linhas.map((l) => l.prontuario));
-      const ids = pacientes.filter((p) => !noArquivo.has(p.prontuario)).map((p) => p.id);
-      if (ids.length) {
-        const { error: e2 } = await supabase.from("pacientes").update(SAIDA()).in("id", ids);
-        if (e2) setMensagem({ tipo: "erro", texto: `Admitidos, mas erro ao dar alta: ${e2.message}` });
-        else altas = ids.length;
-      }
+    // 2) Permanecem: atualiza leito/nome/data (e o prontuário, se a paciente foi reconhecida pelo nome)
+    for (const x of permanecem) {
+      const { error } = await supabase.from("pacientes").update(dadosDe(x.linha)).eq("id", x.atual.id);
+      if (error) erros.push(`${x.linha.nome}: ${error.message}`);
     }
+    // 3) Admissões (se o prontuário já existia como inativo, é reativado do zero)
+    if (admissoes.length) {
+      const agora = new Date().toISOString();
+      const { error } = await supabase.from("pacientes").upsert(
+        admissoes.map((l) => ({
+          ...dadosDe(l),
+          data_internacao: l.data_internacao ?? null,
+          ativo: true,
+          alta_em: null,
+          alta_dados: null,
+          alta_emitida_em: null,
+          controle: null,
+          admitido_em: agora,
+        })),
+        { onConflict: "prontuario" }
+      );
+      if (error) erros.push(`admissões: ${error.message}`);
+    }
+
     await recarregar();
     setAdmitindo(false);
-    setMensagem({ tipo: "ok", texto: `${linhas.length} paciente(s) admitido(s)/atualizado(s)${altas ? `, ${altas} saída(s)` : ""}.` });
+    setMensagem(
+      erros.length
+        ? { tipo: "erro", texto: `Lista atualizada com erros — ${erros.slice(0, 3).join("; ")}` }
+        : { tipo: "ok", texto: `${admissoes.length} admissão(ões) · ${permanecem.length} permanecem${substituir ? ` · ${altas.length} alta(s)` : ""}.` }
+    );
   }
 
   /** Rascunho guardado só na memória quando em demonstração. */
@@ -794,7 +815,7 @@ export default function Painel({
       )}
 
       {admitindo && (
-        <ModalImportacao prontuariosAtivos={prontuariosAtivos} aoFechar={() => setAdmitindo(false)} aoConfirmar={admitir} />
+        <ModalImportacao atuais={pacientes} aoFechar={() => setAdmitindo(false)} aoConfirmar={admitir} />
       )}
     </div>
   );

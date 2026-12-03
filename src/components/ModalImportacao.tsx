@@ -4,10 +4,12 @@ import { useMemo, useRef, useState } from "react";
 import Modal from "./Modal";
 import { compararLeito, lerArquivoTexto, parsePacientes } from "@/lib/parsePacientes";
 import { isoParaBr } from "@/lib/alta/regras";
-import type { LinhaPaciente } from "@/lib/types";
+import type { LinhaPaciente, Paciente } from "@/lib/types";
+import { compararListas } from "@/lib/comparar";
 
 type Props = {
-  prontuariosAtivos: Set<string>;
+  /** Pacientes que estão no quadro agora (lista atual) */
+  atuais: Paciente[];
   aoFechar: () => void;
   aoConfirmar: (linhas: LinhaPaciente[], opcoes: { substituir: boolean }) => Promise<void>;
 };
@@ -16,21 +18,27 @@ const EXEMPLO = `Leito\tNome\tProntuário\tInternação
 2301A\tMARIA DA SILVA\t16111001\t24/11/2026
 2301B\tRN MARIA DA SILVA\t16111002\t25/11/2026`;
 
-export default function ModalImportacao({ prontuariosAtivos, aoFechar, aoConfirmar }: Props) {
+export default function ModalImportacao({ atuais, aoFechar, aoConfirmar }: Props) {
   const [texto, setTexto] = useState("");
   const [origem, setOrigem] = useState<string | null>(null);
-  const [substituir, setSubstituir] = useState(false);
+  // Padrão: a lista nova substitui a atual (quem não está nela recebe alta)
+  const [substituir, setSubstituir] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const inputArquivo = useRef<HTMLInputElement>(null);
 
   const { pacientes: linhas, avisos } = useMemo(() => parsePacientes(texto), [texto]);
   const ordenadas = useMemo(() => [...linhas].sort((a, b) => compararLeito(a.leito, b.leito)), [linhas]);
 
-  const novos = linhas.filter((l) => !prontuariosAtivos.has(l.prontuario)).length;
+  // Comparação lista atual × lista nova
+  const cmp = useMemo(() => compararListas(atuais, linhas), [atuais, linhas]);
+  const situacao = useMemo(() => {
+    const m = new Map<string, "permanece" | "admissao">();
+    cmp.permanecem.forEach((x) => m.set(x.linha.prontuario, "permanece"));
+    cmp.admissoes.forEach((l) => m.set(l.prontuario, "admissao"));
+    return m;
+  }, [cmp]);
   const leitos = new Set(linhas.map((l) => l.leito)).size;
   const rns = linhas.filter((l) => /^RN\b/.test(l.nome)).length;
-  const noTexto = new Set(linhas.map((l) => l.prontuario));
-  const saem = [...prontuariosAtivos].filter((p) => !noTexto.has(p)).length;
 
   async function carregarArquivo(e: React.ChangeEvent<HTMLInputElement>) {
     const arquivo = e.target.files?.[0];
@@ -97,7 +105,7 @@ export default function ModalImportacao({ prontuariosAtivos, aoFechar, aoConfirm
           />
           <p className="mt-2 text-xs text-slate-500">
             Aceita colunas separadas por TAB, “;”, “|” ou espaços, na ordem Leito, Nome, Prontuário, Internação (dd/mm/aaaa). Nome e prontuário podem vir trocados e a data é opcional.
-            O prontuário identifica a paciente: colar de novo só atualiza leito e nome.
+            A lista nova é comparada com a atual: quem continua mantém tudo (rascunho, evolução, papéis), quem é novo é admitido e quem não veio recebe alta.
           </p>
         </div>
 
@@ -106,8 +114,9 @@ export default function ModalImportacao({ prontuariosAtivos, aoFechar, aoConfirm
           <div className="mb-3 flex flex-wrap gap-2 text-xs">
             <Contador valor={linhas.length} rotulo="pacientes" forte />
             <Contador valor={leitos} rotulo="leitos" />
-            <Contador valor={novos} rotulo="novas" cor="emerald" />
-            <Contador valor={linhas.length - novos} rotulo="já na lista" />
+            <Contador valor={cmp.permanecem.length} rotulo="permanecem" />
+            <Contador valor={cmp.admissoes.length} rotulo="admissões" cor="emerald" />
+            {substituir && linhas.length > 0 && <Contador valor={cmp.altas.length} rotulo="altas" cor="red" />}
             {rns > 0 && <Contador valor={rns} rotulo="RN" cor="pink" />}
             {linhas.length > 0 && <Contador valor={linhas.filter((l) => l.data_internacao).length} rotulo="com data" />}
           </div>
@@ -144,8 +153,10 @@ export default function ModalImportacao({ prontuariosAtivos, aoFechar, aoConfirm
                       <td className="px-3 py-1.5 font-mono text-slate-600">{l.prontuario}</td>
                       <td className="px-3 py-1.5 whitespace-nowrap text-slate-600">{isoParaBr(l.data_internacao) || <span className="text-slate-300">—</span>}</td>
                       <td className="px-3 py-1.5 text-right">
-                        {!prontuariosAtivos.has(l.prontuario) && (
-                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-700">nova</span>
+                        {situacao.get(l.prontuario) === "admissao" ? (
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-700">admissão</span>
+                        ) : (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-500">permanece</span>
                         )}
                       </td>
                     </tr>
@@ -155,11 +166,28 @@ export default function ModalImportacao({ prontuariosAtivos, aoFechar, aoConfirm
             )}
           </div>
 
-          <label className="mt-4 flex items-start gap-2 text-sm text-slate-700">
+          {/* Altas: estavam na lista atual e não vieram na nova */}
+          {substituir && linhas.length > 0 && cmp.altas.length > 0 && (
+            <details className="mt-3 rounded-lg border border-red-200 bg-red-50/60 px-3 py-2 text-sm">
+              <summary className="cursor-pointer font-semibold text-red-800">
+                {cmp.altas.length} alta(s): não estão na lista nova e sairão do quadro
+              </summary>
+              <ul className="mt-1.5 max-h-28 space-y-0.5 overflow-y-auto text-xs text-red-900">
+                {[...cmp.altas]
+                  .sort((a, b) => compararLeito(a.leito, b.leito))
+                  .map((a) => (
+                    <li key={a.id}>
+                      <b>{a.leito}</b> · {a.nome}
+                    </li>
+                  ))}
+              </ul>
+            </details>
+          )}
+
+          <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
             <input type="checkbox" checked={substituir} onChange={(e) => setSubstituir(e.target.checked)} className="mt-0.5 accent-verde-700" />
             <span>
-              Esta lista é o censo completo: retirar quem não está nela
-              {substituir && saem > 0 && <strong className="text-red-700"> ({saem} sairão da lista)</strong>}
+              Dar alta a quem não está na lista nova <span className="text-slate-400">(desmarque só se estiver colando uma lista parcial)</span>
             </span>
           </label>
 
@@ -176,7 +204,9 @@ export default function ModalImportacao({ prontuariosAtivos, aoFechar, aoConfirm
               }}
               className="rounded-lg bg-verde-900 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-verde-800 disabled:opacity-50"
             >
-              {salvando ? "Admitindo…" : `Admitir ${linhas.length} paciente(s)`}
+              {salvando
+                ? "Atualizando…"
+                : `Confirmar: ${cmp.admissoes.length} admissão(ões) · ${cmp.permanecem.length} permanecem${substituir ? ` · ${cmp.altas.length} alta(s)` : ""}`}
             </button>
           </div>
         </div>
@@ -185,9 +215,11 @@ export default function ModalImportacao({ prontuariosAtivos, aoFechar, aoConfirm
   );
 }
 
-function Contador({ valor, rotulo, forte, cor }: { valor: number; rotulo: string; forte?: boolean; cor?: "emerald" | "pink" }) {
+function Contador({ valor, rotulo, forte, cor }: { valor: number; rotulo: string; forte?: boolean; cor?: "emerald" | "pink" | "red" }) {
   const estilo =
-    cor === "emerald"
+    cor === "red"
+      ? "bg-red-50 text-red-700 ring-red-200"
+      : cor === "emerald"
       ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
       : cor === "pink"
         ? "bg-pink-50 text-pink-700 ring-pink-200"
