@@ -120,8 +120,24 @@ export function ajustarTracejados(raiz: HTMLElement | null) {
     const m = texto.match(/^(.*?)\s*-{2,}\s*(.*)$/);
     if (!m) return;
     const [, esquerda, direita] = m;
+    // Mexe só no trecho de traços, para preservar negrito/itálico/sublinhado do resto da linha
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let noTraco: Text | null = null;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (/-{2,}/.test(n.nodeValue ?? "")) {
+        noTraco = n as Text;
+        break;
+      }
+    }
+    const partes = noTraco?.nodeValue?.match(/^([\s\S]*?)\s*-{2,}\s*([\s\S]*)$/);
     const montar = (n: number) => {
-      el.textContent = `${esquerda} ${"-".repeat(n)}${direita ? " " + direita : ""}`;
+      if (noTraco && partes) {
+        const antes = partes[1] ? partes[1] + " " : noTraco.previousSibling || noTraco.parentNode !== el ? " " : "";
+        const depois = partes[2] ? " " + partes[2] : noTraco.nextSibling || noTraco.parentNode !== el ? " " : "";
+        noTraco.nodeValue = `${antes}${"-".repeat(n)}${depois}`;
+      } else {
+        el.textContent = `${esquerda} ${"-".repeat(n)}${direita ? " " + direita : ""}`;
+      }
     };
     const cabe = () => el.scrollWidth <= el.clientWidth;
 

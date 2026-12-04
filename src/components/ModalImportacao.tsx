@@ -10,6 +10,8 @@ import { compararListas } from "@/lib/comparar";
 type Props = {
   /** Pacientes que estão no quadro agora (lista atual) */
   atuais: Paciente[];
+  /** admissão: só acrescenta pacientes · renovação: compara com a lista atual */
+  modo: "admissao" | "renovacao";
   aoFechar: () => void;
   aoConfirmar: (linhas: LinhaPaciente[], opcoes: { substituir: boolean }) => Promise<void>;
 };
@@ -18,11 +20,13 @@ const EXEMPLO = `Leito\tNome\tProntuário\tInternação
 2301A\tMARIA DA SILVA\t16111001\t24/11/2026
 2301B\tRN MARIA DA SILVA\t16111002\t25/11/2026`;
 
-export default function ModalImportacao({ atuais, aoFechar, aoConfirmar }: Props) {
+export default function ModalImportacao({ atuais, modo, aoFechar, aoConfirmar }: Props) {
+  const renovacao = modo === "renovacao";
   const [texto, setTexto] = useState("");
   const [origem, setOrigem] = useState<string | null>(null);
-  // Padrão: a lista nova substitui a atual (quem não está nela recebe alta)
-  const [substituir, setSubstituir] = useState(true);
+  // Tirar do quadro quem não veio na lista nova: só na renovação e NUNCA marcado por padrão
+  const [marcarAltas, setMarcarAltas] = useState(false);
+  const substituir = renovacao && marcarAltas;
   const [salvando, setSalvando] = useState(false);
   const inputArquivo = useRef<HTMLInputElement>(null);
 
@@ -57,8 +61,12 @@ export default function ModalImportacao({ atuais, aoFechar, aoConfirmar }: Props
       semPadding
       titulo={
         <div>
-          <h2 className="text-lg font-bold text-verde-950">Admitir pacientes</h2>
-          <p className="text-sm text-slate-500">Cole a lista do sistema (Leito, Nome, Prontuário, Data de internação) ou carregue um .txt</p>
+          <h2 className="text-lg font-bold text-verde-950">{renovacao ? "↻ Renovar lista" : "+ Admitir pacientes"}</h2>
+          <p className="text-sm text-slate-500">
+            {renovacao
+              ? "Cole a lista completa do dia: ela é comparada com a atual (admissão · permanece · alta)"
+              : "Cole só as pacientes novas: elas são acrescentadas, ninguém sai do quadro"}
+          </p>
         </div>
       }
     >
@@ -105,7 +113,9 @@ export default function ModalImportacao({ atuais, aoFechar, aoConfirmar }: Props
           />
           <p className="mt-2 text-xs text-slate-500">
             Aceita colunas separadas por TAB, “;”, “|” ou espaços, na ordem Leito, Nome, Prontuário, Internação (dd/mm/aaaa). Nome e prontuário podem vir trocados e a data é opcional.
-            A lista nova é comparada com a atual: quem continua mantém tudo (rascunho, evolução, papéis), quem é novo é admitido e quem não veio recebe alta.
+            {renovacao
+              ? "A lista nova é comparada com a atual: quem continua mantém tudo (rascunho, evolução, papéis) e tem leito/nome/data atualizados, quem é novo é admitido. Quem não veio só sai do quadro se você marcar a opção abaixo."
+              : "Só acrescenta: quem já está no quadro é ignorada (nada dela muda) e ninguém sai da lista. Para comparar com a lista do dia, use ↻ Renovar lista."}
           </p>
         </div>
 
@@ -114,7 +124,7 @@ export default function ModalImportacao({ atuais, aoFechar, aoConfirmar }: Props
           <div className="mb-3 flex flex-wrap gap-2 text-xs">
             <Contador valor={linhas.length} rotulo="pacientes" forte />
             <Contador valor={leitos} rotulo="leitos" />
-            <Contador valor={cmp.permanecem.length} rotulo="permanecem" />
+            <Contador valor={cmp.permanecem.length} rotulo={renovacao ? "permanecem" : "já no quadro"} />
             <Contador valor={cmp.admissoes.length} rotulo="admissões" cor="emerald" />
             {substituir && linhas.length > 0 && <Contador valor={cmp.altas.length} rotulo="altas" cor="red" />}
             {rns > 0 && <Contador valor={rns} rotulo="RN" cor="pink" />}
@@ -156,7 +166,7 @@ export default function ModalImportacao({ atuais, aoFechar, aoConfirmar }: Props
                         {situacao.get(l.prontuario) === "admissao" ? (
                           <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-700">admissão</span>
                         ) : (
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-500">permanece</span>
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-500">{renovacao ? "permanece" : "já no quadro"}</span>
                         )}
                       </td>
                     </tr>
@@ -184,29 +194,38 @@ export default function ModalImportacao({ atuais, aoFechar, aoConfirmar }: Props
             </details>
           )}
 
-          <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
-            <input type="checkbox" checked={substituir} onChange={(e) => setSubstituir(e.target.checked)} className="mt-0.5 accent-verde-700" />
-            <span>
-              Dar alta a quem não está na lista nova <span className="text-slate-400">(desmarque só se estiver colando uma lista parcial)</span>
-            </span>
-          </label>
+          {renovacao && (
+            <label
+              className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${
+                marcarAltas ? "border-red-300 bg-red-50 text-red-900" : "border-slate-200 text-slate-700"
+              }`}
+            >
+              <input type="checkbox" checked={marcarAltas} onChange={(e) => setMarcarAltas(e.target.checked)} className="mt-0.5 h-4 w-4 accent-red-600" />
+              <span>
+                <b>Tirar do quadro (alta)</b> as {linhas.length > 0 ? `${cmp.altas.length} ` : ""}paciente(s) que não estão na lista nova
+                <span className="block text-xs text-slate-500">Marque só com a lista completa do dia. Dá para desfazer por 30 segundos depois de confirmar.</span>
+              </span>
+            </label>
+          )}
 
           <div className="mt-4 flex justify-end gap-2">
             <button onClick={aoFechar} className="rounded-lg px-4 py-2 text-sm text-slate-600 hover:bg-slate-100">
               Cancelar
             </button>
             <button
-              disabled={salvando || linhas.length === 0}
+              disabled={salvando || linhas.length === 0 || (!renovacao && cmp.admissoes.length === 0)}
               onClick={async () => {
                 setSalvando(true);
-                await aoConfirmar(linhas, { substituir });
+                await aoConfirmar(renovacao ? linhas : cmp.admissoes, { substituir });
                 setSalvando(false);
               }}
               className="rounded-lg bg-verde-900 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-verde-800 disabled:opacity-50"
             >
               {salvando
                 ? "Atualizando…"
-                : `Confirmar: ${cmp.admissoes.length} admissão(ões) · ${cmp.permanecem.length} permanecem${substituir ? ` · ${cmp.altas.length} alta(s)` : ""}`}
+                : renovacao
+                  ? `Renovar: ${cmp.admissoes.length} admissão(ões) · ${cmp.permanecem.length} permanecem${substituir ? ` · ${cmp.altas.length} alta(s)` : ""}`
+                  : `Admitir ${cmp.admissoes.length} paciente(s)`}
             </button>
           </div>
         </div>

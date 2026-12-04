@@ -727,6 +727,7 @@ export default function ModalAlta({ paciente, aoFechar, carregarRascunho, aoRasc
             <p className="text-sm text-slate-500">
               ✎ Clique no texto para editar (fica salvo)
             </p>
+            <BarraFormatacao raiz={previewRef} />
             {qtdEditados > 0 && (
               <button onClick={desfazerEdicoes} className="rounded-lg px-3 py-1.5 text-sm text-verde-800 underline-offset-2 hover:underline">
                 Desfazer edições manuais ({qtdEditados})
@@ -1019,5 +1020,66 @@ function EditorItens({ itens, aoMudar }: { itens: ItemReceita[]; aoMudar: (v: It
         + Adicionar medicamento
       </button>
     </div>
+  );
+}
+
+/* ---------- Negrito / Itálico / Sublinhado na edição das folhas ---------- */
+const FORMATOS = [
+  { cmd: "bold", rotulo: "N", titulo: "Negrito (Ctrl+B)", cls: "font-black" },
+  { cmd: "italic", rotulo: "I", titulo: "Itálico (Ctrl+I)", cls: "italic font-serif font-bold" },
+  { cmd: "underline", rotulo: "S", titulo: "Sublinhado (Ctrl+U)", cls: "underline font-bold" },
+] as const;
+
+function BarraFormatacao({ raiz }: { raiz: React.RefObject<HTMLDivElement | null> }) {
+  const [ativo, setAtivo] = useState<Record<string, boolean>>({});
+  const [dentro, setDentro] = useState(false);
+
+  useEffect(() => {
+    const atualizar = () => {
+      const sel = document.getSelection();
+      const no = sel?.anchorNode ?? null;
+      const ok = !!(no && raiz.current?.contains(no));
+      setDentro(ok);
+      if (!ok) return setAtivo({});
+      const st: Record<string, boolean> = {};
+      FORMATOS.forEach((f) => {
+        try {
+          st[f.cmd] = document.queryCommandState(f.cmd);
+        } catch {
+          st[f.cmd] = false;
+        }
+      });
+      setAtivo(st);
+    };
+    document.addEventListener("selectionchange", atualizar);
+    return () => document.removeEventListener("selectionchange", atualizar);
+  }, [raiz]);
+
+  return (
+    <span
+      className={`flex overflow-hidden rounded-lg border shadow-sm ${dentro ? "border-verde-600" : "border-slate-200 opacity-60"}`}
+      title={dentro ? "" : "Selecione um trecho da folha para formatar"}
+    >
+      {FORMATOS.map((f) => (
+        <button
+          key={f.cmd}
+          type="button"
+          title={f.titulo}
+          disabled={!dentro}
+          // mantém a seleção do texto ao clicar no botão
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            document.execCommand("styleWithCSS", false, "false");
+            document.execCommand(f.cmd);
+            setAtivo((a) => ({ ...a, [f.cmd]: document.queryCommandState(f.cmd) }));
+          }}
+          className={`h-8 w-9 border-r border-slate-200 text-[15px] last:border-r-0 ${f.cls} ${
+            ativo[f.cmd] ? "bg-verde-800 text-white" : "bg-white text-verde-950 hover:bg-verde-50"
+          } disabled:cursor-not-allowed`}
+        >
+          {f.rotulo}
+        </button>
+      ))}
+    </span>
   );
 }

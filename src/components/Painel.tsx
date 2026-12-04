@@ -38,7 +38,11 @@ export default function Painel({
 }) {
   const [pacientes, setPacientes] = useState(pacientesIniciais);
   const [selecionado, setSelecionado] = useState<Paciente | null>(null);
-  const [admitindo, setAdmitindo] = useState(false);
+  const [admitindo, setAdmitindo] = useState<null | "admissao" | "renovacao">(null);
+  /** Desfazer a última renovação de lista (vale por 30 s) */
+  const [desfazer, setDesfazer] = useState<{ ate: number; texto: string; restaurar: () => Promise<void> } | null>(null);
+  const [agoraSeg, setAgoraSeg] = useState(0);
+  const [desfazendo, setDesfazendo] = useState(false);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todas");
   // Divisão dos leitos entre os usuários
@@ -171,8 +175,11 @@ export default function Painel({
    * - só na nova → admissão;
    * - só na atual → alta (sai do quadro), se "substituir" estiver marcado.
    */
-  async function admitir(linhas: LinhaPaciente[], { substituir }: { substituir: boolean }) {
-    const { permanecem, admissoes, altas } = compararListas(pacientes, linhas);
+  async function admitir(linhas: LinhaPaciente[], { substituir, renovacao }: { substituir: boolean; renovacao: boolean }) {
+    const { permanecem: perm, admissoes, altas } = compararListas(pacientes, linhas);
+    // Admissão simples: só acrescenta (quem já está no quadro não é tocada, ninguém sai)
+    const permanecem = renovacao ? perm : [];
+    if (!renovacao) substituir = false;
     const dadosDe = (l: LinhaPaciente) => ({
       leito: l.leito,
       prontuario: l.prontuario,
@@ -182,6 +189,14 @@ export default function Painel({
 
     if (demo) {
       const agora = new Date().toISOString();
+      if (renovacao) {
+        const antes = pacientes;
+        const rascAntes = new Map(rascunhosDemo.current);
+        oferecerDesfazer(`${admissoes.length} admissão(ões) · ${permanecem.length} permanecem${substituir ? ` · ${altas.length} alta(s)` : ""}`, async () => {
+          setPacientes(antes);
+          rascunhosDemo.current = rascAntes;
+        });
+      }
       const atualizados = new Map(permanecem.map((x) => [x.atual.id, dadosDe(x.linha)]));
       const saem = new Set(substituir ? altas.map((a) => a.id) : []);
       setPacientes((lista) => [
@@ -197,13 +212,32 @@ export default function Painel({
         })),
       ]);
       altas.forEach((a) => substituir && rascunhosDemo.current.delete(a.id));
-      setAdmitindo(false);
+      setAdmitindo(null);
       setMensagem({ tipo: "ok", texto: `${admissoes.length} admissão(ões) · ${permanecem.length} permanecem${substituir ? ` · ${altas.length} alta(s)` : ""}.` });
       return;
     }
 
     const supabase = createClient();
     const erros: string[] = [];
+
+    // Renovação: guarda as linhas completas como estavam, para poder desfazer
+    let fotoIds: Record<string, unknown>[] = [];
+    let fotoPront: Record<string, unknown>[] = [];
+    if (renovacao) {
+      const ids = [...permanecem.map((x) => x.atual.id), ...(substituir ? altas.map((a) => a.id) : [])];
+      const pront = admissoes.map((l) => l.prontuario);
+      const vazio = { data: [] as Record<string, unknown>[], error: null };
+      const [r1, r2] = await Promise.all([
+        ids.length ? supabase.from("pacientes").select("*").in("id", ids) : Promise.resolve(vazio),
+        pront.length ? supabase.from("pacientes").select("*").in("prontuario", pront) : Promise.resolve(vazio),
+      ]);
+      if (r1.error || r2.error) {
+        setMensagem({ tipo: "erro", texto: `Não foi possível preparar o desfazer: ${(r1.error ?? r2.error)!.message}. Nada foi alterado.` });
+        return;
+      }
+      fotoIds = (r1.data ?? []) as Record<string, unknown>[];
+      fotoPront = (r2.data ?? []) as Record<string, unknown>[];
+    }
     // 1) Altas primeiro (libera prontuários/leitos)
     if (substituir && altas.length) {
       const { error } = await supabase.from("pacientes").update(SAIDA()).in("id", altas.map((a) => a.id));
@@ -234,13 +268,64 @@ export default function Painel({
       if (error) erros.push(`admissões: ${error.message}`);
     }
 
+    if (renovacao) {
+      const prontNovos = admissoes.map((l) => l.prontuario);
+      const existiam = new Set(fotoPront.map((r) => r.prontuario as string));
+      oferecerDesfazer(`${admissoes.length} admissão(ões) · ${permanecem.length} permanecem${substituir ? ` · ${altas.length} alta(s)` : ""}`, async () => {
+        const sb = createClient();
+        // 1) admitidas que não existiam antes saem do quadro
+        const novas = prontNovos.filter((p) => !existiam.has(p));
+        if (novas.length) {
+          const { error } = await sb.from("pacientes").update(SAIDA()).in("prontuario", novas);
+          if (error) throw error;
+        }
+        // 2) quem existia volta exatamente como estava (alta, permanência ou reativação)
+        const linhas = [...fotoPront, ...fotoIds];
+        if (linhas.length) {
+          const { error } = await sb.from("pacientes").upsert(linhas, { onConflict: "id" });
+          if (error) throw error;
+        }
+        await recarregar();
+      });
+    }
+
     await recarregar();
-    setAdmitindo(false);
+    setAdmitindo(null);
     setMensagem(
       erros.length
         ? { tipo: "erro", texto: `Lista atualizada com erros — ${erros.slice(0, 3).join("; ")}` }
         : { tipo: "ok", texto: `${admissoes.length} admissão(ões) · ${permanecem.length} permanecem${substituir ? ` · ${altas.length} alta(s)` : ""}.` }
     );
+  }
+
+  function oferecerDesfazer(texto: string, restaurar: () => Promise<void>) {
+    setDesfazer({ ate: Date.now() + 30_000, texto, restaurar });
+  }
+
+  // Contagem regressiva do "Desfazer" (some sozinho após 30 s)
+  useEffect(() => {
+    if (!desfazer) return;
+    const tick = () => {
+      const resta = Math.ceil((desfazer.ate - Date.now()) / 1000);
+      if (resta <= 0) setDesfazer(null);
+      else setAgoraSeg(resta);
+    };
+    tick();
+    const t = setInterval(tick, 250);
+    return () => clearInterval(t);
+  }, [desfazer]);
+
+  async function executarDesfazer() {
+    if (!desfazer || desfazendo) return;
+    setDesfazendo(true);
+    try {
+      await desfazer.restaurar();
+      setMensagem({ tipo: "ok", texto: "Renovação desfeita: a lista voltou a ser como era antes." });
+    } catch (e) {
+      setMensagem({ tipo: "erro", texto: `Não foi possível desfazer: ${(e as Error).message}` });
+    }
+    setDesfazer(null);
+    setDesfazendo(false);
   }
 
   /** Rascunho guardado só na memória quando em demonstração. */
@@ -565,24 +650,38 @@ export default function Painel({
             </button>
             <button
               onClick={() => setDividindo(true)}
-              className={`rounded-lg border border-verde-800 bg-verde-100 text-sm font-semibold text-verde-950 shadow-sm hover:bg-verde-300/60 ${L("px-4 py-2", "px-2.5 py-1.5")}`}
+              className={`rounded-lg border border-verde-800 bg-verde-100 text-sm font-semibold text-verde-950 shadow-sm hover:bg-verde-300/60 ${L("px-3 py-2 min-[100rem]:px-4", "px-2.5 py-1.5")}`}
+              title="Divisão dos leitos"
             >
-              ▦ Divisão
+              ▦<span className={celular ? "hidden" : "hidden min-[100rem]:inline"}> Divisão</span>
             </button>
             <button
               onClick={() => (editando ? sairDaEdicao() : setEditando(true))}
               aria-pressed={editando}
-              className={`rounded-lg border px-4 py-2 text-sm font-semibold shadow-sm ${
+              title="Editar / excluir leitos"
+              className={`rounded-lg border px-3 py-2 text-sm font-semibold shadow-sm min-[100rem]:px-4 ${
                 editando ? "border-verde-800 bg-verde-100 text-verde-950" : "border-verde-300 bg-white text-verde-800 hover:bg-verde-50"
               }`}
             >
-              {editando ? "✓ Concluir" : celular ? "✎" : "✎ Edição"}
+              {editando ? "✓ Concluir" : (
+                <>
+                  ✎<span className={celular ? "hidden" : "hidden min-[100rem]:inline"}> Edição</span>
+                </>
+              )}
             </button>
             <button
-              onClick={() => setAdmitindo(true)}
+              onClick={() => setAdmitindo("renovacao")}
+              title="Compara a lista completa do dia com a atual: admissão · permanece · alta"
+              className="rounded-lg border border-verde-800 bg-white px-4 py-2 text-sm font-semibold text-verde-900 shadow-sm hover:bg-verde-50"
+            >
+              ↻ Renovar<span className={celular ? "hidden" : "hidden min-[100rem]:inline"}> lista</span>
+            </button>
+            <button
+              onClick={() => setAdmitindo("admissao")}
+              title="Só acrescenta pacientes novas; ninguém sai do quadro"
               className="rounded-lg bg-verde-900 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-verde-800"
             >
-              {celular ? "+ Admitir" : "+ Admitir pacientes"}
+              {celular ? "+ Admitir" : "+ Admissão"}
             </button>
           </div>
           {/* Legenda da divisão dos leitos */}
@@ -671,6 +770,28 @@ export default function Painel({
               </div>
             </div>
           )}
+          {desfazer && (
+            <div className={`flex items-center gap-3 border-t border-amber-300 bg-amber-50 py-2 text-sm text-amber-950 ${L("px-4 sm:px-6", "px-3")}`}>
+              <span className="text-lg leading-none">↻</span>
+              <span className="min-w-0 flex-1">
+                <b>Lista renovada</b> <span className="text-amber-800">— {desfazer.texto}</span>
+              </span>
+              <span className="relative h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-amber-200 max-sm:hidden">
+                <span className="absolute inset-y-0 left-0 bg-amber-500 transition-[width] duration-200" style={{ width: `${(agoraSeg / 30) * 100}%` }} />
+              </span>
+              <span className="w-8 shrink-0 text-right text-xs font-bold tabular-nums text-amber-800">{agoraSeg}s</span>
+              <button
+                onClick={executarDesfazer}
+                disabled={desfazendo}
+                className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-bold text-white shadow hover:bg-amber-600 disabled:opacity-50"
+              >
+                {desfazendo ? "Desfazendo…" : "↶ Desfazer"}
+              </button>
+              <button onClick={() => setDesfazer(null)} className="shrink-0 text-amber-700 opacity-60 hover:opacity-100" title="Fechar">
+                ×
+              </button>
+            </div>
+          )}
           {demo && (
             <p className="border-t border-verde-100 bg-verde-50 px-6 py-1.5 text-xs text-verde-700">
               Ambiente de demonstração — nada é salvo no banco. Não insira dados reais de pacientes.
@@ -696,7 +817,7 @@ export default function Painel({
               <p className="mb-5 text-sm text-slate-500">
                 Cole a lista do sistema (Leito, Nome, Prontuário) ou carregue um .txt.
               </p>
-              <button onClick={() => setAdmitindo(true)} className="rounded-lg bg-verde-900 px-4 py-2 text-sm font-semibold text-white hover:bg-verde-800">
+              <button onClick={() => setAdmitindo("admissao")} className="rounded-lg bg-verde-900 px-4 py-2 text-sm font-semibold text-white hover:bg-verde-800">
                 Colar lista / carregar .txt
               </button>
             </div>
@@ -840,7 +961,13 @@ export default function Painel({
       )}
 
       {admitindo && (
-        <ModalImportacao atuais={pacientes} aoFechar={() => setAdmitindo(false)} aoConfirmar={admitir} />
+        <ModalImportacao
+          key={admitindo}
+          modo={admitindo}
+          atuais={pacientes}
+          aoFechar={() => setAdmitindo(null)}
+          aoConfirmar={(linhas, op) => admitir(linhas, { ...op, renovacao: admitindo === "renovacao" })}
+        />
       )}
     </div>
   );
