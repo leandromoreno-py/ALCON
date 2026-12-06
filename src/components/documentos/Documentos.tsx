@@ -342,7 +342,7 @@ function DocumentoView({ doc, dados, editavel }: { doc: Documento; dados: Dados;
           <p>
             <b>
               <i>
-                <u>PROCURAR EMERGÊNCIA SE PA &gt; 180/120 mmHg</u>
+                <u>PROCURAR EMERGÊNCIA SE PA ≥ 160/100 mmHg</u>
               </i>
             </b>
           </p>
