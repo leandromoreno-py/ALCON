@@ -12,6 +12,7 @@ import ControlePapeis from "./ControlePapeis";
 import ModalDivisao from "./ModalDivisao";
 import ModalEQuali from "./equali/ModalEQuali";
 import ModalTutorial from "./ModalTutorial";
+import { arquivo } from "@/lib/caminho";
 import type { DadosExtras } from "@/lib/equali/formularios";
 import { estiloCor, iniciais as iniciaisDe, primeiroNome, type Divisao, type Responsavel } from "@/lib/divisao";
 import { aplicarControle, hojeFortaleza, todosFinalizados, type Estado, type PapelId, type Situacao } from "@/lib/controle";
@@ -529,7 +530,8 @@ export default function Painel({
         }`}
       >
         <div className="flex items-center gap-3 px-5 py-5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-verde-100 text-lg font-black text-verde-950 shadow">A</div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={arquivo("/icone-alcon.svg")} alt="ALCON" className="h-10 w-10 shrink-0 rounded-xl shadow" />
           <div>
             <p className="font-bold tracking-wide">ALCON</p>
             <p className="text-xs text-verde-300">Sistema de alta obstétrica</p>
