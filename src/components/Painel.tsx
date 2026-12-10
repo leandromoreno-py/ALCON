@@ -11,6 +11,7 @@ import ModalImportacao from "./ModalImportacao";
 import ControlePapeis from "./ControlePapeis";
 import ModalDivisao from "./ModalDivisao";
 import ModalEQuali from "./equali/ModalEQuali";
+import ModalTutorial from "./ModalTutorial";
 import type { DadosExtras } from "@/lib/equali/formularios";
 import { estiloCor, iniciais as iniciaisDe, primeiroNome, type Divisao, type Responsavel } from "@/lib/divisao";
 import { aplicarControle, hojeFortaleza, todosFinalizados, type Estado, type PapelId, type Situacao } from "@/lib/controle";
@@ -50,6 +51,7 @@ export default function Painel({
   const [divisao, setDivisao] = useState<Divisao>({});
   const [dividindo, setDividindo] = useState(false);
   const [equali, setEquali] = useState(false);
+  const [tutorial, setTutorial] = useState(false);
   /** id do responsável, "sem" (sem responsável) ou null (todos) */
   const [filtroResp, setFiltroResp] = useState<string | null>(null);
   const [menuAberto, setMenuAberto] = useState(false);
@@ -587,6 +589,19 @@ export default function Painel({
             ⚡ E-Quali 2.0 turbo
           </button>
         </nav>
+        <div className="px-3 pb-2">
+          <button
+            onClick={() => {
+              setTutorial(true);
+              setMenuAberto(false);
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg border border-verde-600/60 px-3 py-2.5 text-left text-sm font-semibold text-verde-100 hover:bg-white/5"
+          >
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-verde-100 text-[10px] text-verde-950">▶</span>
+            Tutorial
+            <span className="ml-auto text-[10px] font-bold tracking-wider text-verde-300 uppercase">vídeo</span>
+          </button>
+        </div>
         <div className="flex items-center gap-3 border-t border-white/10 px-5 py-4">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-verde-600 text-xs font-bold">{iniciais}</div>
           <div className="min-w-0 flex-1">
@@ -945,6 +960,7 @@ export default function Painel({
         />
       )}
 
+      {tutorial && <ModalTutorial aoFechar={() => setTutorial(false)} celular={celular} />}
       {equali && <ModalEQuali pacientes={pacientes} aoFechar={() => setEquali(false)} aoSalvar={salvarExtras} celular={celular} />}
 
       {dividindo && (

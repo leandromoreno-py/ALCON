@@ -1,0 +1,54 @@
+[
+ {
+  "t": 0.0,
+  "titulo": "Abertura"
+ },
+ {
+  "t": 5.0,
+  "titulo": "Visão geral do quadro"
+ },
+ {
+  "t": 14.0,
+  "titulo": "Renovar a lista do dia (e desfazer)"
+ },
+ {
+  "t": 27.4,
+  "titulo": "Admitir pacientes novas"
+ },
+ {
+  "t": 35.0,
+  "titulo": "Busca e filtros"
+ },
+ {
+  "t": 43.7,
+  "titulo": "Divisão dos leitos"
+ },
+ {
+  "t": 64.4,
+  "titulo": "Controle dos papéis"
+ },
+ {
+  "t": 76.4,
+  "titulo": "Evolução e destaques"
+ },
+ {
+  "t": 85.5,
+  "titulo": "Dados da alta"
+ },
+ {
+  "t": 104.0,
+  "titulo": "Documentos: editar e imprimir"
+ },
+ {
+  "t": 121.9,
+  "titulo": "Atalhos da barra lateral"
+ },
+ {
+  "t": 127.3,
+  "titulo": "Edição e layout de celular"
+ },
+ {
+  "t": 138.1,
+  "titulo": "E-Quali: formulários oficiais"
+ }
+]
