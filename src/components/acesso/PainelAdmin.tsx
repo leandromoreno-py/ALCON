@@ -73,7 +73,7 @@ export function ModalUsuarios({ supabase, tema, eu, aoFechar }: { supabase: Supa
   const [aba, setAba] = useState<"todos" | "novos" | "admins" | "bloqueados">("todos");
   const [busca, setBusca] = useState("");
 
-  const buscar = useCallback(() => supabase.from("perfis").select("*").order("criado_em", { ascending: false }), [supabase]);
+  const buscar = useCallback(() => supabase.schema("public").from("perfis").select("*").order("criado_em", { ascending: false }), [supabase]);
   const carregar = useCallback(
     () =>
       buscar().then(({ data, error }) => {
@@ -96,14 +96,14 @@ export function ModalUsuarios({ supabase, tema, eu, aoFechar }: { supabase: Supa
 
   async function mudar(p: Perfil, campos: Partial<Pick<Perfil, "admin" | "bloqueado" | "revisado">>) {
     setErro("");
-    const { error } = await supabase.from("perfis").update(campos).eq("id", p.id);
+    const { error } = await supabase.schema("public").from("perfis").update(campos).eq("id", p.id);
     if (error) setErro(error.message);
     carregar();
   }
   async function marcarRevisados() {
     const ids = (lista ?? []).filter((p) => !p.revisado).map((p) => p.id);
     if (!ids.length) return;
-    const { error } = await supabase.from("perfis").update({ revisado: true }).in("id", ids);
+    const { error } = await supabase.schema("public").from("perfis").update({ revisado: true }).in("id", ids);
     if (error) setErro(error.message);
     carregar();
   }
@@ -340,7 +340,7 @@ export function ModalHistorico({ supabase, tema, aoFechar }: { supabase: Supabas
     const desde = new Date();
     if (periodo === "hoje") desde.setHours(0, 0, 0, 0);
     else desde.setDate(desde.getDate() - (periodo === "7d" ? 7 : 30));
-    let q = supabase.from("auditoria_geral").select("id, em, app, tabela, acao, paciente_ref, mudancas, usuario_nome, usuario_funcao").gte("em", desde.toISOString()).order("em", { ascending: false }).limit(500);
+    let q = supabase.schema("public").from("auditoria_geral").select("id, em, app, tabela, acao, paciente_ref, mudancas, usuario_nome, usuario_funcao").gte("em", desde.toISOString()).order("em", { ascending: false }).limit(500);
     if (app !== "todos") q = q.eq("app", app);
     q.then(({ data, error }) => {
       if (!vivo) return;

@@ -37,7 +37,7 @@ export default function PortaoAcesso({
   const [tela, setTela] = useState<Tela>({ t: "carregando" });
 
   const carregarPerfil = useCallback(async () => {
-    const { data, error } = await supabase.rpc("registrar_acesso", { p_app: tema.app });
+    const { data, error } = await supabase.schema("public").rpc("registrar_acesso", { p_app: tema.app });
     const perfil = (data ?? null) as Perfil | null;
     if (error || !perfil || !perfil.id) {
       setTela({ t: "bloqueado", perfil: null });
@@ -228,7 +228,7 @@ function TelaEntrar({
   const [ocupado, setOcupado] = useState(false);
 
   async function emailDe(texto: string) {
-    const { data } = await supabase.rpc("email_do_login", { p_login: texto.trim() });
+    const { data } = await supabase.schema("public").rpc("email_do_login", { p_login: texto.trim() });
     return (data as string | null) ?? null;
   }
 
@@ -322,7 +322,7 @@ function TelaCadastro({
     if (senha.length < 8) return setErro("A senha precisa de pelo menos 8 caracteres.");
     if (senha !== senha2) return setErro("As duas senhas não são iguais.");
     setOcupado(true);
-    const { data: livre } = await supabase.rpc("login_disponivel", { p_login: loginLimpo });
+    const { data: livre } = await supabase.schema("public").rpc("login_disponivel", { p_login: loginLimpo });
     if (livre === false) {
       setOcupado(false);
       return setErro("Esse login já está em uso. Escolha outro.");
