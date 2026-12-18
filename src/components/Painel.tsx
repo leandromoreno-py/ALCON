@@ -12,6 +12,9 @@ import ControlePapeis from "./ControlePapeis";
 import ModalDivisao from "./ModalDivisao";
 import ModalEQuali from "./equali/ModalEQuali";
 import ModalTutorial from "./ModalTutorial";
+import type { Sessao } from "./acesso/Acesso";
+import { ModalHistorico, ModalUsuarios } from "./acesso/PainelAdmin";
+import { TEMAS } from "./acesso/tema";
 import { arquivo } from "@/lib/caminho";
 import type { DadosExtras } from "@/lib/equali/formularios";
 import { estiloCor, iniciais as iniciaisDe, primeiroNome, type Divisao, type Responsavel } from "@/lib/divisao";
@@ -32,12 +35,16 @@ export default function Painel({
   erroInicial,
   usuario,
   demo = false,
+  sessao,
 }: {
   pacientesIniciais: Paciente[];
   erroInicial: string | null;
   usuario: string;
   demo?: boolean;
+  /** Quem entrou (login unificado); ausente na demonstração */
+  sessao?: Sessao;
 }) {
+  const [equipe, setEquipe] = useState<null | "usuarios" | "historico">(null);
   const [pacientes, setPacientes] = useState(pacientesIniciais);
   const [selecionado, setSelecionado] = useState<Paciente | null>(null);
   const [admitindo, setAdmitindo] = useState<null | "admissao" | "renovacao">(null);
@@ -519,7 +526,7 @@ export default function Painel({
 
 
 
-  const iniciais = usuario.slice(0, 2).toUpperCase();
+  const iniciais = (sessao ? sessao.perfil.nome.split(/\s+/).filter(Boolean).map((p) => p[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join("") : usuario.slice(0, 2)).toUpperCase();
 
   return (
     <div className="flex min-h-screen">
@@ -591,6 +598,31 @@ export default function Painel({
             ⚡ E-Quali 2.0 turbo
           </button>
         </nav>
+        {sessao && (
+          <div className="space-y-1 px-3 pb-2">
+            <p className="px-3 pt-2 pb-1 text-[10px] font-extrabold tracking-[0.12em] text-verde-600">EQUIPE</p>
+            <button
+              onClick={() => {
+                setEquipe("historico");
+                setMenuAberto(false);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-verde-100 hover:bg-white/5"
+            >
+              ↺ Histórico de alterações
+            </button>
+            {sessao.perfil.admin && (
+              <button
+                onClick={() => {
+                  setEquipe("usuarios");
+                  setMenuAberto(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-verde-100 hover:bg-white/5"
+              >
+                👥 Usuários <span className="ml-auto rounded bg-verde-100 px-1.5 text-[10px] font-bold text-verde-950">ADMIN</span>
+              </button>
+            )}
+          </div>
+        )}
         <div className="px-3 pb-2">
           <button
             onClick={() => {
@@ -610,9 +642,14 @@ export default function Painel({
             <p className="truncate text-sm font-semibold">{usuario}</p>
             <p className="flex items-center gap-1.5 text-xs text-verde-300">
               <span className={`h-1.5 w-1.5 rounded-full ${demo ? "bg-amber-400" : "bg-emerald-400"}`} />
-              {demo ? "Demonstração" : "Ao vivo · compartilhado"}
+              {demo ? "Demonstração" : sessao ? `${sessao.perfil.login}${sessao.perfil.admin ? " · admin" : ""}` : "Ao vivo · compartilhado"}
             </p>
           </div>
+          {sessao && (
+            <button onClick={sessao.sair} title="Sair da conta" className="shrink-0 rounded-lg border border-white/15 px-2.5 py-1.5 text-xs font-semibold text-verde-100 hover:bg-white/10">
+              Sair
+            </button>
+          )}
         </div>
       </aside>
       {menuAberto && <div className={`fixed inset-0 z-30 bg-black/40 ${L("lg:hidden", "")}`} onClick={() => setMenuAberto(false)} />}
@@ -962,6 +999,8 @@ export default function Painel({
         />
       )}
 
+      {sessao && equipe === "usuarios" && <ModalUsuarios supabase={createClient()} tema={TEMAS.alcon} eu={sessao.perfil} aoFechar={() => setEquipe(null)} />}
+      {sessao && equipe === "historico" && <ModalHistorico supabase={createClient()} tema={TEMAS.alcon} aoFechar={() => setEquipe(null)} />}
       {tutorial && <ModalTutorial aoFechar={() => setTutorial(false)} celular={celular} />}
       {equali && <ModalEQuali pacientes={pacientes} aoFechar={() => setEquali(false)} aoSalvar={salvarExtras} celular={celular} />}
 

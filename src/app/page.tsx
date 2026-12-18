@@ -1,14 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import Painel from "@/components/Painel";
+import PortaoAcesso, { type Sessao } from "@/components/acesso/Acesso";
+import { TEMAS } from "@/components/acesso/tema";
 import { COLUNAS_PACIENTE, type Paciente } from "@/lib/types";
 
 type Estado = { fase: "carregando" } | { fase: "pronto"; pacientes: Paciente[]; erro: string | null };
 
-// Uso livre, sem login: a lista é compartilhada por todos que abrem o site.
+// Login unificado (ALCON · CCG · CPN): só quem tem conta confirmada e não bloqueada vê o quadro.
 export default function Home() {
+  const supabase = useMemo(() => createClient(), []);
+  return <PortaoAcesso supabase={supabase} tema={TEMAS.alcon}>{(s) => <Quadro sessao={s} />}</PortaoAcesso>;
+}
+
+function Quadro({ sessao }: { sessao: Sessao }) {
   const [estado, setEstado] = useState<Estado>({ fase: "carregando" });
 
   useEffect(() => {
@@ -37,5 +44,5 @@ export default function Home() {
     );
   }
 
-  return <Painel pacientesIniciais={estado.pacientes} erroInicial={estado.erro} usuario="Equipe" />;
+  return <Painel pacientesIniciais={estado.pacientes} erroInicial={estado.erro} usuario={`${sessao.perfil.funcao} ${sessao.perfil.nome}`} sessao={sessao} />;
 }
