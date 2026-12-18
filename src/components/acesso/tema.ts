@@ -3,6 +3,12 @@
  * Os componentes de acesso usam só estilos próprios (sem Tailwind), então os mesmos
  * arquivos servem nos três apps: muda apenas o tema.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/** Cliente de qualquer esquema (ALCON usa "public"; CCG e CPN, esquemas próprios). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type ClienteSupabase = SupabaseClient<any, any, any>;
+
 export type AppId = "alcon" | "ccg" | "cpn";
 
 export type Tema = {

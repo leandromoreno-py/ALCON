@@ -7,8 +7,8 @@
  * Só estilos próprios (sem Tailwind): o mesmo arquivo serve nos três apps.
  */
 import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { FUNCOES, NOMES_APP, assinatura, type Funcao, type Perfil, type Tema } from "./tema";
+import type { ClienteSupabase } from "./tema";
 
 const LIMITE_MS = 30 * 60 * 1000;
 const AVISO_MS = 28 * 60 * 1000;
@@ -30,7 +30,7 @@ export default function PortaoAcesso({
   tema,
   children,
 }: {
-  supabase: SupabaseClient;
+  supabase: ClienteSupabase;
   tema: Tema;
   children: (s: Sessao) => ReactNode;
 }) {
@@ -64,6 +64,8 @@ export default function PortaoAcesso({
     });
     const { data: sub } = supabase.auth.onAuthStateChange((evento) => {
       if (evento === "PASSWORD_RECOVERY") setTela({ t: "nova-senha" });
+      // Saiu por outra aba, ou o token expirou: o quadro não pode continuar aberto.
+      if (evento === "SIGNED_OUT") setTela((t) => (t.t === "dentro" ? { t: "entrar" } : t));
     });
     return () => {
       vivo = false;
@@ -214,7 +216,7 @@ function TelaEntrar({
   aoCadastrar,
   aoNaoConfirmado,
 }: {
-  supabase: SupabaseClient;
+  supabase: ClienteSupabase;
   tema: Tema;
   aviso?: string;
   aoEntrar: () => void;
@@ -298,7 +300,7 @@ function TelaCadastro({
   aoVoltar,
   aoCadastrar,
 }: {
-  supabase: SupabaseClient;
+  supabase: ClienteSupabase;
   tema: Tema;
   aoVoltar: () => void;
   aoCadastrar: (email: string, entrou: boolean) => void;
@@ -420,7 +422,7 @@ function TelaCadastro({
   );
 }
 
-function TelaConfirmar({ supabase, tema, email, aoEntrar }: { supabase: SupabaseClient; tema: Tema; email: string; aoEntrar: () => void }) {
+function TelaConfirmar({ supabase, tema, email, aoEntrar }: { supabase: ClienteSupabase; tema: Tema; email: string; aoEntrar: () => void }) {
   const [espera, setEspera] = useState(45);
   const [msg, setMsg] = useState("");
   useEffect(() => {
@@ -474,7 +476,7 @@ function TelaConfirmar({ supabase, tema, email, aoEntrar }: { supabase: Supabase
   );
 }
 
-function TelaNovaSenha({ supabase, tema, aoConcluir }: { supabase: SupabaseClient; tema: Tema; aoConcluir: () => void }) {
+function TelaNovaSenha({ supabase, tema, aoConcluir }: { supabase: ClienteSupabase; tema: Tema; aoConcluir: () => void }) {
   const [senha, setSenha] = useState("");
   const [senha2, setSenha2] = useState("");
   const [erro, setErro] = useState("");

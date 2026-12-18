@@ -7,8 +7,8 @@
  * Só estilos próprios: o mesmo arquivo serve nos três apps.
  */
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { NOMES_APP, assinatura, type AppId, type Perfil, type Tema } from "./tema";
+import type { ClienteSupabase } from "./tema";
 
 function Janela({ tema, titulo, sub, aoFechar, children }: { tema: Tema; titulo: string; sub: string; aoFechar: () => void; children: ReactNode }) {
   useEffect(() => {
@@ -67,7 +67,7 @@ const botaoLinha = (tema: Tema): CSSProperties => ({ minHeight: 36, padding: "0 
 
 /* =================================================================== USUÁRIOS */
 
-export function ModalUsuarios({ supabase, tema, eu, aoFechar }: { supabase: SupabaseClient; tema: Tema; eu: Perfil; aoFechar: () => void }) {
+export function ModalUsuarios({ supabase, tema, eu, aoFechar }: { supabase: ClienteSupabase; tema: Tema; eu: Perfil; aoFechar: () => void }) {
   const [lista, setLista] = useState<Perfil[] | null>(null);
   const [erro, setErro] = useState("");
   const [aba, setAba] = useState<"todos" | "novos" | "admins" | "bloqueados">("todos");
@@ -328,7 +328,7 @@ function Mudancas({ l, tema }: { l: Linha; tema: Tema }) {
   );
 }
 
-export function ModalHistorico({ supabase, tema, aoFechar }: { supabase: SupabaseClient; tema: Tema; aoFechar: () => void }) {
+export function ModalHistorico({ supabase, tema, aoFechar }: { supabase: ClienteSupabase; tema: Tema; aoFechar: () => void }) {
   const [linhas, setLinhas] = useState<Linha[] | null>(null);
   const [erro, setErro] = useState("");
   const [app, setApp] = useState<"todos" | AppId>(tema.app);
