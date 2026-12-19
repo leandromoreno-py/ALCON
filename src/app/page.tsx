@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createClient } from "@/lib/supabase/client";
 import Painel from "@/components/Painel";
 import PortaoAcesso, { type Sessao } from "@/components/acesso/Acesso";
@@ -9,9 +9,15 @@ import { COLUNAS_PACIENTE, type Paciente } from "@/lib/types";
 
 type Estado = { fase: "carregando" } | { fase: "pronto"; pacientes: Paciente[]; erro: string | null };
 
+const semInscricao = () => () => {};
+
 // Login unificado (ALCON · CCG · CPN): só quem tem conta confirmada e não bloqueada vê o quadro.
 export default function Home() {
-  const supabase = useMemo(() => createClient(), []);
+  // O cliente só nasce no navegador: na pré-geração da página estática não há
+  // variáveis do Supabase garantidas (o build da Vercel quebrava por isso).
+  const noNavegador = useSyncExternalStore(semInscricao, () => true, () => false);
+  const supabase = useMemo(() => (noNavegador ? createClient() : null), [noNavegador]);
+  if (!supabase) return null;
   return <PortaoAcesso supabase={supabase} tema={TEMAS.alcon}>{(s) => <Quadro sessao={s} />}</PortaoAcesso>;
 }
 
