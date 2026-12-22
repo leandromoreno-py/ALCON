@@ -13,6 +13,7 @@ import ModalDivisao from "./ModalDivisao";
 import ModalEQuali from "./equali/ModalEQuali";
 import ModalTutorial from "./ModalTutorial";
 import type { Sessao } from "./acesso/Acesso";
+import AtalhosApps from "@/components/acesso/AtalhosApps";
 import { ModalHistorico, ModalUsuarios } from "./acesso/PainelAdmin";
 import { TEMAS } from "./acesso/tema";
 import { arquivo } from "@/lib/caminho";
@@ -623,6 +624,7 @@ export default function Painel({
             )}
           </div>
         )}
+        <AtalhosApps atual="alcon" corRotulo="var(--color-verde-600)" corTexto="var(--color-verde-100)" corSuave="var(--color-verde-300)" />
         <div className="px-3 pb-2">
           <button
             onClick={() => {
