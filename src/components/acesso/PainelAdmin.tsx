@@ -116,7 +116,7 @@ export function ModalUsuarios({ supabase, tema, eu, aoFechar }: { supabase: Clie
     .filter((p) => !q || `${p.nome} ${p.login} ${p.email}`.toLowerCase().includes(q));
 
   return (
-    <Janela tema={tema} titulo="Usuários" sub="Mesma conta para ALCON, CCG e CPN · só administradores veem esta tela" aoFechar={aoFechar}>
+    <Janela tema={tema} titulo="Usuários" sub="Mesma conta para ALCON, CCG e CO humi · só administradores veem esta tela" aoFechar={aoFechar}>
       {novos.length > 0 && (
         <div style={{ display: "flex", alignItems: "center", gap: 14, background: "#FFF6DA", border: "1px solid #F1D58A", borderRadius: 12, padding: "12px 16px", flexWrap: "wrap" }}>
           <span style={{ width: 34, height: 34, borderRadius: "50%", background: "#FBC02D", color: "#3A2A00", fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{novos.length}</span>

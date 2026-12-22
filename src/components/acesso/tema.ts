@@ -61,7 +61,7 @@ export const TEMAS: Record<AppId, Tema> = {
   },
   cpn: {
     app: "cpn",
-    nome: "CPN Controle",
+    nome: "CO humi",
     subtitulo: "Centro de Parto Normal",
     fundo: "#2A0A3D",
     primaria: "#2A0A3D",
@@ -76,7 +76,7 @@ export const TEMAS: Record<AppId, Tema> = {
   },
 };
 
-export const NOMES_APP: Record<AppId, string> = { alcon: "ALCON", ccg: "CCG", cpn: "CPN" };
+export const NOMES_APP: Record<AppId, string> = { alcon: "ALCON", ccg: "CCG", cpn: "CO humi" };
 
 export type Funcao = "Interno" | "R1" | "R2" | "R3" | "Staff";
 export const FUNCOES: { id: Funcao; rotulo: string }[] = [

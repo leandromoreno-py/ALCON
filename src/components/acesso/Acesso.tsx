@@ -352,7 +352,7 @@ function TelaCadastro({
     <form onSubmit={criar} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <Cabecalho tema={tema} titulo="Criar sua conta" />
       <Faixa tema={tema}>
-        Uma conta só para <b>ALCON, CCG e CPN</b>. Você faz isso uma vez; depois entra com login e senha.
+        Uma conta só para <b>ALCON, CCG e CO humi</b>. Você faz isso uma vez; depois entra com login e senha.
       </Faixa>
       <Campo tema={tema} rotulo="Nome completo">
         <input style={entrada(tema)} value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="name" required />
@@ -459,7 +459,7 @@ function TelaConfirmar({ supabase, tema, email, aoEntrar }: { supabase: ClienteS
         <b style={{ color: tema.titulo }}>Depois de confirmar</b>
         <span>1. Volte aqui e entre com seu login e senha.</span>
         <span>2. Seu cadastro é avisado ao administrador, que revisa quem usa o sistema.</span>
-        <span>3. A mesma conta vale para ALCON, CCG e CPN.</span>
+        <span>3. A mesma conta vale para ALCON, CCG e CO humi.</span>
       </div>
       {msg && <Faixa tema={tema}>{msg}</Faixa>}
       <Botao tema={tema} onClick={aoEntrar}>
