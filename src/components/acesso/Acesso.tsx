@@ -272,7 +272,7 @@ function TelaEntrar({
         <input style={entrada(tema)} value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" required />
       </Campo>
       <Campo tema={tema} rotulo="Senha">
-        <input style={entrada(tema)} type="password" value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete="current-password" required />
+        <EntradaSenha tema={tema} valor={senha} aoMudar={setSenha} autoComplete="current-password" />
       </Campo>
       <div style={{ display: "flex", justifyContent: "flex-end", marginTop: -6 }}>
         <button type="button" onClick={esqueci} style={link(tema)}>
@@ -396,10 +396,10 @@ function TelaCadastro({
           <input style={entrada(tema)} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
         </Campo>
         <Campo tema={tema} rotulo="Senha">
-          <input style={entrada(tema)} type="password" value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete="new-password" required />
+          <EntradaSenha tema={tema} valor={senha} aoMudar={setSenha} autoComplete="new-password" />
         </Campo>
         <Campo tema={tema} rotulo="Repita a senha">
-          <input style={entrada(tema)} type="password" value={senha2} onChange={(e) => setSenha2(e.target.value)} autoComplete="new-password" required />
+          <EntradaSenha tema={tema} valor={senha2} aoMudar={setSenha2} autoComplete="new-password" />
         </Campo>
       </div>
       <span style={{ fontSize: 13, color: tema.suave, marginTop: -6 }}>Senha com pelo menos 8 caracteres. O login não pode ter espaços.</span>
@@ -492,10 +492,10 @@ function TelaNovaSenha({ supabase, tema, aoConcluir }: { supabase: ClienteSupaba
     <form onSubmit={salvar} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <Cabecalho tema={tema} titulo="Criar senha nova" />
       <Campo tema={tema} rotulo="Senha nova">
-        <input style={entrada(tema)} type="password" value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete="new-password" required />
+        <EntradaSenha tema={tema} valor={senha} aoMudar={setSenha} autoComplete="new-password" />
       </Campo>
       <Campo tema={tema} rotulo="Repita a senha">
-        <input style={entrada(tema)} type="password" value={senha2} onChange={(e) => setSenha2(e.target.value)} autoComplete="new-password" required />
+        <EntradaSenha tema={tema} valor={senha2} aoMudar={setSenha2} autoComplete="new-password" />
       </Campo>
       {erro && <Erro>{erro}</Erro>}
       <Botao tema={tema} type="submit">
@@ -585,6 +585,35 @@ function Campo({ tema, rotulo: r, children }: { tema: Tema; rotulo: string; chil
       <span style={rotulo(tema)}>{r}</span>
       {children}
     </label>
+  );
+}
+
+/** Caixa de senha com botão para mostrar o que foi digitado (útil no celular e no teclado do posto). */
+function EntradaSenha({ tema, valor, aoMudar, autoComplete }: { tema: Tema; valor: string; aoMudar: (v: string) => void; autoComplete: string }) {
+  const [visivel, setVisivel] = useState(false);
+  return (
+    <span style={{ position: "relative", display: "block" }}>
+      <input
+        style={{ ...entrada(tema), paddingRight: 92 }}
+        type={visivel ? "text" : "password"}
+        value={valor}
+        onChange={(e) => aoMudar(e.target.value)}
+        autoComplete={autoComplete}
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        required
+      />
+      <button
+        type="button"
+        onClick={() => setVisivel((v) => !v)}
+        aria-pressed={visivel}
+        aria-label={visivel ? "Ocultar senha" : "Mostrar senha"}
+        style={{ position: "absolute", top: 1, right: 1, bottom: 1, minWidth: 84, border: 0, borderLeft: `1px solid ${tema.borda}`, borderRadius: "0 9px 9px 0", background: tema.clarissima, color: tema.destaque, font: "inherit", fontSize: 13, fontWeight: 700, cursor: "pointer", padding: "0 10px" }}
+      >
+        {visivel ? "◉ Ocultar" : "○ Mostrar"}
+      </button>
+    </span>
   );
 }
 
