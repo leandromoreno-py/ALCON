@@ -14,8 +14,8 @@ import { TEMAS, type AppId } from "./tema";
 
 const ENDERECOS: Record<AppId, { pages: string; vercel: string }> = {
   alcon: { pages: "https://leandromoreno-py.github.io/ALCON/", vercel: "https://acolhimentohumi.vercel.app/" },
-  ccg: { pages: "https://leandromoreno-py.github.io/ccg/", vercel: "https://ccg-eight.vercel.app/" },
-  cpn: { pages: "https://leandromoreno-py.github.io/cpn-controle/", vercel: "https://cpn-controle.vercel.app/" },
+  ccg: { pages: "https://leandromoreno-py.github.io/ccg/", vercel: "https://ccghumi.vercel.app/" },
+  cpn: { pages: "https://leandromoreno-py.github.io/cpn-controle/", vercel: "https://centrodepartohumi.vercel.app/" },
 };
 
 const ORDEM: AppId[] = ["alcon", "ccg", "cpn"];
