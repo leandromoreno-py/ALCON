@@ -57,7 +57,9 @@ export default function AtalhosApps({
           <a
             key={app}
             href={noNavegador ? enderecoDe(app) : ENDERECOS[app].vercel}
-            title={`Abrir o ${t.nome} — ${t.subtitulo}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`Abrir o ${t.nome} em outra aba — ${t.subtitulo}`}
             style={{
               display: "flex",
               alignItems: "center",
@@ -78,7 +80,8 @@ export default function AtalhosApps({
                 {t.subtitulo}
               </span>
             </span>
-            <span aria-hidden="true" style={{ marginLeft: "auto", fontSize: 12, color: corSuave }}>›</span>
+            <span aria-hidden="true" style={{ marginLeft: "auto", fontSize: 12, color: corSuave }}>↗</span>
+            <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>(abre em outra aba)</span>
           </a>
         );
       })}
