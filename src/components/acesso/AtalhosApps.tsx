@@ -13,7 +13,7 @@ import { IconeOndas } from "./Acesso";
 import { TEMAS, type AppId } from "./tema";
 
 const ENDERECOS: Record<AppId, { pages: string; vercel: string }> = {
-  alcon: { pages: "https://leandromoreno-py.github.io/ALCON/", vercel: "https://acolhimentohumi.vercel.app/" },
+  alcon: { pages: "https://leandromoreno-py.github.io/ALCON/", vercel: "https://alconhumi.vercel.app/" },
   ccg: { pages: "https://leandromoreno-py.github.io/ccg/", vercel: "https://ccghumi.vercel.app/" },
   cpn: { pages: "https://leandromoreno-py.github.io/cpn-controle/", vercel: "https://centrodepartohumi.vercel.app/" },
 };
